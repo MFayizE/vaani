@@ -28,9 +28,15 @@ describe('ProviderRegistry', () => {
   });
 
   it('only registers providers that have configuration', () => {
-    const none = providersFromConfig({ ...config, geminiApiKey: '', whisperUrl: '' });
+    const none = providersFromConfig({ ...config, geminiApiKey: '', whisperUrl: '', indicUrl: '', fakeEngines: false });
     expect(none.names()).toEqual([]);
-    const both = providersFromConfig({ ...config, geminiApiKey: 'test-key', whisperUrl: 'ws://localhost:8001/ws' });
+    const both = providersFromConfig({ ...config, geminiApiKey: 'test-key', whisperUrl: 'ws://localhost:8001/ws', indicUrl: '', fakeEngines: false });
     expect(both.names()).toEqual(['gemini', 'whisper']);
+  });
+
+  it('registers IndicConformer through the shared sidecar provider, with file support', () => {
+    const registry = providersFromConfig({ ...config, geminiApiKey: '', whisperUrl: '', indicUrl: 'ws://localhost:8002/ws', fakeEngines: false });
+    expect(registry.names()).toEqual(['indic']);
+    expect(typeof registry.get('indic')?.transcribeFile).toBe('function');
   });
 });

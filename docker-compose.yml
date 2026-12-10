@@ -26,6 +26,20 @@ services:
     volumes:
       - whisper-models:/root/.cache/huggingface
 
+  # IndicConformer: all 22 scheduled Indian languages, self-hosted. Opt in with --profile indic (about 2.5 GB
+  # of model files on first start). The model is gated: put HF_TOKEN=... in a .env file next to this one.
+  indic:
+    build:
+      context: .
+      dockerfile: indic/Dockerfile
+    profiles: ["indic"]
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    ports:
+      - "8002:8002"
+    volumes:
+      - indic-models:/root/.cache/huggingface
+
   app:
     build: .
     profiles: ["app"]
@@ -36,6 +50,7 @@ services:
       DATABASE_URL: postgres://vaani:vaani@db:5432/vaani
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       WHISPER_URL: ws://whisper:8001/ws
+      INDIC_URL: ${INDIC_URL:-}
       PORT: 8080
     ports:
       - "8080:8080"
@@ -43,3 +58,4 @@ services:
 volumes:
   pgdata:
   whisper-models:
+  indic-models:

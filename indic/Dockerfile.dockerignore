@@ -1,0 +1,7 @@
+# Used instead of the root .dockerignore when building indic/Dockerfile from the repo root.
+*
+!indic/requirements.txt
+!indic/engine.py
+!indic/app.py
+!indic/ctc.py
+!whisper/segmenter.py

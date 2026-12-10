@@ -11,11 +11,12 @@ import type { FileInput, FileResult, SttHandlers, SttProvider, SttSession, SttSt
  *   start/end are seconds from the beginning of the stream
  */
 export class WhisperProvider implements SttProvider {
-  readonly name = 'whisper';
-
   constructor(
     private readonly url: string,
     private readonly finalizeTimeoutMs = 45_000,
+    /** Engine id. The IndicConformer sidecar speaks the same protocol and reuses this class as "indic". */
+    readonly name: string = 'whisper',
+    private readonly label = 'Whisper',
   ) {}
 
   /** ws://host:8001/ws -> http://host:8001/transcribe (same sidecar). */
@@ -35,8 +36,8 @@ export class WhisperProvider implements SttProvider {
     try {
       res = await fetch(this.fileUrl(), { method: 'POST', body: form });
     } catch (err) {
-      console.error(`Whisper file request failed: ${(err as Error).message}`);
-      throw new Error('Cannot reach the Whisper service. Check that it is running, or pick another engine.');
+      console.error(`${this.label} file request failed: ${(err as Error).message}`);
+      throw new Error(`Cannot reach the ${this.label} service. Check that it is running, or pick another engine.`);
     }
     const body = (await res.json().catch(() => ({}))) as {
       detail?: string;
@@ -44,7 +45,7 @@ export class WhisperProvider implements SttProvider {
       duration?: number;
       segments?: { start: number; end: number; text: string }[];
     };
-    if (!res.ok) throw new Error(body.detail ?? `Whisper transcription failed (${res.status})`);
+    if (!res.ok) throw new Error(body.detail ?? `${this.label} transcription failed (${res.status})`);
     const durationMs = body.duration != null ? Math.round(body.duration * 1000) : null;
     // Whisper pads its last segment past the end of the audio; keep timings inside the recording.
     const clamp = (ms: number) => (durationMs != null ? Math.min(ms, durationMs) : ms);
@@ -60,8 +61,8 @@ export class WhisperProvider implements SttProvider {
       ws.once('open', () => resolve());
       ws.once('error', (err: Error & { code?: string }) => {
         // Keep the internal URL in the server log, not in the message shown to users.
-        console.error(`Whisper connect to ${this.url} failed: ${err.code ?? err.message ?? 'unknown error'}`);
-        reject(new Error('Cannot reach the Whisper service. Check that it is running, or pick another engine.'));
+        console.error(`${this.label} connect to ${this.url} failed: ${err.code ?? err.message ?? 'unknown error'}`);
+        reject(new Error(`Cannot reach the ${this.label} service. Check that it is running, or pick another engine.`));
       });
     });
 
@@ -86,12 +87,12 @@ export class WhisperProvider implements SttProvider {
     });
     let closing = false;
     ws.on('close', () => {
-      if (!closed && !closing) handlers.onError(new Error('Whisper service disconnected'), true);
+      if (!closed && !closing) handlers.onError(new Error(`${this.label} service disconnected`), true);
       closed = true;
       done?.();
     });
     ws.on('error', (err) => {
-      if (!closed && !closing) handlers.onError(new Error(`Whisper service error: ${err.message}`), true);
+      if (!closed && !closing) handlers.onError(new Error(`${this.label} service error: ${err.message}`), true);
     });
 
     // Whisper takes ISO 639-1 codes ("hi"), so "hi-IN" becomes "hi". Several hints means auto-detect.

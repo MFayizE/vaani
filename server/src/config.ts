@@ -16,6 +16,8 @@ export const config = {
   /** Text model for summaries and translations. */
   aiModel: process.env.AI_MODEL ?? 'gemini-3.5-flash-lite',
   whisperUrl: process.env.WHISPER_URL ?? '',
+  /** Self-hosted IndicConformer sidecar (all 22 Indian languages), e.g. ws://localhost:8002/ws. */
+  indicUrl: process.env.INDIC_URL ?? '',
   /** Provider used when the client does not ask for one: "gemini" or "whisper". */
   defaultProvider: process.env.STT_PROVIDER ?? '',
   /** How long to wait for the provider to flush its last transcript after the user stops. */

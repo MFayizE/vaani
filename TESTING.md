@@ -8,9 +8,10 @@ talking to the real engines with real speech, not mocks.
 
 ```bash
 docker compose up -d db whisper
-cd server && npm test                                        # 124 tests, real Postgres
+cd server && npm test                                        # 125 tests, real Postgres
 cd ../e2e && npx playwright test --project=desktop --project=mobile   # 13 browser tests, fake mic
 cd ../whisper && python -m pytest -q test_segmenter.py       # 7 tests
+cd ../indic && python -m pytest -q test_ctc.py               # 4 tests
 
 # Live: make speech clips with Gemini TTS, stream them through the app at real-time pace
 cd ../server
@@ -32,9 +33,10 @@ npm run stream-wav -- hindi.wav --provider gemini --abort-after 3000 # drop the 
 | `server/test/upload.test.ts` | 9 | Upload with segments and speakers, file-name titles in any script, type and size limits, live-only engines, unsupported languages, engine errors (502) and silence (422) |
 | `server/test/languages.test.ts` | 9 | 23 languages, every Indian language has an engine path, code mapping, auto-detect rules, mixed-language rules |
 | `server/test/gemini-file.test.ts` | 5 | Gemini file path with `fetch` mocked: complete timings, truncated timings, one request rate limited, both failing, request shape |
-| `server/test/unit.test.ts` | 5 | Default titles, provider registry |
+| `server/test/unit.test.ts` | 6 | Default titles, provider registry, IndicConformer registered through the shared sidecar provider |
 | `server/test/openapi.test.ts` | 2 | The OpenAPI file is served and every documented route exists |
 | `e2e/tests/*.spec.ts` (Playwright) | 13 | Real Chrome with a fake microphone: recording with live text, Space shortcut, blocked mic, SRT download, file upload, file validation, history create, search, edit and delete, markup safety, AI summary and translation tabs, phone navigation and 44 px targets, manifest and icons, skip link |
+| `indic/test_ctc.py` | 4 | CTC decoding: repeats, blanks, word pieces, word timings |
 | `whisper/test_segmenter.py` | 7 | Silence, partial and final timing, forced finalization, flush, short blips, odd byte counts, stream positions |
 
 ## Live engine results
@@ -140,6 +142,36 @@ Clips were made with Gemini TTS (`scripts/tts-sample.ts`, now through the Intera
 | Download file names | "...hai..vtt" with stray dots. Fixed: letters, digits and dashes only, real title in `filename*` |
 | Upload page | Drag and drop, size and type checks, duration read in the browser, progress, cancel, redirect to the transcript |
 
+## IndicConformer (10 Dec 2026)
+
+AI4Bharat IndicConformer-600M-Multi, pinned to revision `2a77d30`. Before anything ran, the model repository's Python
+loader was read; Vaani does not execute it and loads the ONNX files with its own code (`indic/engine.py`).
+
+**CPU benchmark** (8 cores in Docker, CTC decoding, second run after warm-up):
+
+| Clip | Audio | Decode | Speed | Result |
+| --- | --- | --- | --- | --- |
+| Hindi | 4.1 s | 1.38 s | 3x real time | Exact (no punctuation) |
+| Tamil | 3.6 s | 0.69 s | 5x | One word joined (`கூட்டம்ிருக்கிறது`) |
+| Marathi | 3.5 s | 0.55 s | 6x | Exact |
+| Bengali | 3.1 s | 0.97 s | 3x | Exact |
+| Maithili (no other engine) | 2.9 s | 0.65 s | 4.5x | Exact |
+| Sindhi | 2.2 s | 0.41 s | 5x | Devanagari script |
+| Hinglish meeting | 11.7 s | 2.53 s | 4.6x | Complete; English words in Devanagari |
+
+Memory about 3 GB; first start downloads about 2.5 GB (2.5 minutes here), later starts load in about 25 s.
+
+**Through the app**
+
+| Test | Result |
+| --- | --- |
+| `/api/config` | All 23 languages have an engine; Maithili, Santali and the other five list only IndicConformer |
+| Live, Maithili | Partial at 3.1 s, saved; one syllable dropped (`काल्` for `काल्हि`) |
+| Live, Marathi and Tamil | Partials from 1.5 s; Marathi exact |
+| Upload, Maithili WAV | Exact, title from the file name |
+| Upload without a language | Rejected: "IndicConformer cannot detect the language. Pick one." |
+| Picker | Santali selects IndicConformer and marks the others "(no Santali)"; with Auto-detect, IndicConformer shows "(needs a language)" |
+
 ## Bugs found by the first round and fixed
 
 1. Search treated `%` and `_` as wildcards (`%` matched every row).
@@ -166,4 +198,5 @@ Clips were made with Gemini TTS (`scripts/tts-sample.ts`, now through the Intera
 - A hosted deployment of Vaani (TLS, proxy timeouts).
 - A full 9.5-minute session at real-time pace (the cap was tested at 4 s).
 - Uploads over 14 MB, which go through Gemini's Files API.
-- Whisper on a GPU, and the IndicConformer engine (not added yet).
+- Whisper or IndicConformer on a GPU.
+- IndicConformer on Bodo, Dogri, Kashmiri, Konkani, Manipuri and Santali speech (no test audio for them).

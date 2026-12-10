@@ -96,3 +96,17 @@ jobs:
           python-version: "3.11"
       - run: pip install numpy pytest
       - run: python -m pytest -q test_segmenter.py
+
+  indic:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: indic
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      # The CTC decoder is pure Python; the model itself is not downloaded in CI.
+      - run: pip install pytest
+      - run: python -m pytest -q test_ctc.py

@@ -28,7 +28,8 @@ then search, edit, summarize, translate and export it as subtitles. Mixed speech
 - **AI summary and translation.** A summary, action items and a better title in the language you choose; translation
   into any of the 23 languages that keeps the timestamps, so you can download translated subtitles.
 - **History.** Search in any script, pagination, inline edit and delete, playback with the browser's voices.
-- **Two engines, one interface.** Gemini Live (cloud, true streaming) and faster-whisper (open source, self-hosted).
+- **Three engines, one interface.** Gemini (cloud, true streaming), faster-whisper and AI4Bharat IndicConformer
+  (both open source and self-hosted); together they cover every language above.
 - **Works everywhere.** Responsive layout with a bottom tab bar on phones, light and dark themes, keyboard
   navigation, 44 px touch targets, reduced-motion support, installable as an app (PWA).
 
@@ -64,31 +65,41 @@ npm run dev
 docker compose up -d whisper
 ```
 
+**All 22 Indian languages, self-hosted** with IndicConformer: the model is free but gated, so create a free
+[Hugging Face](https://huggingface.co) account, accept the terms on the model page, create a read token, and put
+`HF_TOKEN=hf_...` in a `.env` file at the repo root (git-ignored). Then start it (about 2.5 GB downloads on first
+start, about 3 GB of RAM) and set `INDIC_URL=ws://localhost:8002/ws` in `server/.env`:
+
+```bash
+docker compose --profile indic up -d indic
+```
+
 For UI work with hot reload, run `npm run dev` in `web/` as well and open http://localhost:5173 (it proxies the API).
 The whole stack in containers: `GEMINI_API_KEY=... docker compose --profile app up --build`.
 
 ## Languages
 
-| Language | Gemini | Whisper | | Language | Gemini | Whisper |
-| --- | :---: | :---: | --- | --- | :---: | :---: |
-| English (India) | ✓ | ✓ | | Maithili | | |
-| Assamese | ✓ | ✓ | | Malayalam | ✓ | ✓ |
-| Bengali | ✓ | ✓ | | Manipuri | | |
-| Bodo | | | | Marathi | ✓ | ✓ |
-| Dogri | | | | Nepali | ✓ | ✓ |
-| Gujarati | ✓ | ✓ | | Odia | ✓ | |
-| Hindi | ✓ | ✓ | | Punjabi | ✓ | ✓ |
-| Kannada | ✓ | ✓ | | Sanskrit | | ✓ |
-| Kashmiri | | | | Santali | | |
-| Konkani | | | | Sindhi | ✓ | ✓ |
-| | | | | Tamil | | ✓ |
-| | | | | Telugu | ✓ | ✓ |
-| | | | | Urdu | | ✓ |
+Three engines, so every language has at least one:
 
-Support follows each engine's documented language list (`server/src/languages.ts`). The picker only offers an
-engine for a language it supports and says why the others are unavailable. Seven languages (Bodo, Dogri, Kashmiri,
-Konkani, Maithili, Manipuri, Santali) need a third engine: the registry already maps them to
-[AI4Bharat IndicConformer](https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual) (MIT), which covers all 22.
+| Language | Gemini | Whisper | Indic | | Language | Gemini | Whisper | Indic |
+| --- | :---: | :---: | :---: | --- | --- | :---: | :---: | :---: |
+| English (India) | ✓ | ✓ | | | Maithili | | | ✓ |
+| Assamese | ✓ | ✓ | ✓ | | Malayalam | ✓ | ✓ | ✓ |
+| Bengali | ✓ | ✓ | ✓ | | Manipuri | | | ✓ |
+| Bodo | | | ✓ | | Marathi | ✓ | ✓ | ✓ |
+| Dogri | | | ✓ | | Nepali | ✓ | ✓ | ✓ |
+| Gujarati | ✓ | ✓ | ✓ | | Odia | ✓ | | ✓ |
+| Hindi | ✓ | ✓ | ✓ | | Punjabi | ✓ | ✓ | ✓ |
+| Kannada | ✓ | ✓ | ✓ | | Sanskrit | | ✓ | ✓ |
+| Kashmiri | | | ✓ | | Santali | | | ✓ |
+| Konkani | | | ✓ | | Sindhi | ✓ | ✓ | ✓ |
+| | | | | | Tamil | | ✓ | ✓ |
+| | | | | | Telugu | ✓ | ✓ | ✓ |
+| | | | | | Urdu | | ✓ | ✓ |
+
+Gemini is Google's cloud model; Whisper and Indic ([AI4Bharat IndicConformer](https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual),
+MIT) run on your own machine. Support follows each engine's documented language list (`server/src/languages.ts`).
+The picker only offers an engine for a language it supports and says why the others are unavailable.
 
 ## How it works
 
@@ -111,6 +122,7 @@ flowchart LR
 
   L -->|live + files| G[Gemini<br/>3.5 transcribe]
   L -->|live + files| F[faster-whisper sidecar<br/>Python, Docker]
+  L -->|live + files| I[IndicConformer sidecar<br/>22 languages, ONNX]
   A --> M[Gemini 3.5 Flash-Lite]
 ```
 
@@ -131,7 +143,7 @@ The API key stays on the server. If the engine dies or the tab closes mid-record
 server/   Node 22 + TypeScript: Express 5, ws, pg (plain SQL), zod
   src/languages.ts     Language registry: codes, native names, per-engine support
   src/live.ts          WebSocket session: start, audio, stop, timing, save
-  src/stt/             Engine interface + Gemini, Whisper and demo engines
+  src/stt/             Engine interface + Gemini, sidecar (Whisper, IndicConformer) and demo engines
   src/segments.ts      Sentence splitting, word grouping, timing reconciliation
   src/export.ts        TXT, Markdown, JSON, SRT, WebVTT
   src/ai.ts            Summaries and aligned translations
@@ -139,19 +151,22 @@ server/   Node 22 + TypeScript: Express 5, ws, pg (plain SQL), zod
   migrations/          Plain SQL, applied on boot
   openapi.json         API description, served at /api/openapi.json
 web/      React 19 + Vite: Record, Upload, History and Transcript pages
-whisper/  faster-whisper sidecar (FastAPI): live WebSocket and file endpoint
+whisper/  faster-whisper sidecar (FastAPI): live WebSocket and file endpoint, shared pause segmenter
+indic/    IndicConformer sidecar (FastAPI + ONNX Runtime), same protocol as the Whisper sidecar
 e2e/      Playwright suite with Chrome's fake microphone
 ```
 
 ## Choosing an engine
 
-| | Gemini (`gemini-3.5-transcribe-live`, `gemini-3.5-transcribe`) | faster-whisper (self-hosted) |
-| --- | --- | --- |
-| Live | True streaming with interim text | Near real time: re-transcribes the current utterance about every second |
-| Code-mixed speech | Verbatim Hinglish, Hindi in Devanagari | `base` on CPU gives an English rendering of Hindi; larger models need a GPU |
-| Files | Word timestamps and speaker labels | Segment timestamps |
-| Cost | Free tier API key (rate limited) | Free; needs CPU and RAM |
-| Privacy | Audio goes to Google | Audio stays on your machine |
+| | Gemini (`gemini-3.5-transcribe-live`, `gemini-3.5-transcribe`) | faster-whisper (self-hosted) | IndicConformer (self-hosted) |
+| --- | --- | --- | --- |
+| Languages | 13 of the 23 | 15 of the 23 | All 22 Indian languages (not English) |
+| Live | True streaming with interim text | Near real time: re-transcribes the current utterance about every second | Near real time, same approach; 3 to 6 times faster than real time on an 8-core CPU |
+| Code-mixed speech | Verbatim Hinglish, Hindi in Devanagari | `base` on CPU gives an English rendering of Hindi | English words come out in the Indian script ("गुड मॉर्निंग") |
+| Output | Punctuated | Punctuated | No punctuation |
+| Files | Word timestamps and speaker labels | Segment timestamps | Segment timestamps |
+| Needs | Free API key (rate limited) | CPU and RAM | About 3 GB RAM, free Hugging Face token for the download |
+| Privacy | Audio goes to Google | Audio stays on your machine | Audio stays on your machine |
 
 Measured details are in [TESTING.md](TESTING.md). Two findings shaped the code:
 
@@ -165,10 +180,11 @@ Measured details are in [TESTING.md](TESTING.md). Two findings shaped the code:
 
 ```bash
 docker compose up -d db
-cd server && npm test                    # 124 unit, API and WebSocket tests against real Postgres
+cd server && npm test                    # 125 unit, API and WebSocket tests against real Postgres
 cd ../e2e && npm ci && npx playwright install chromium
 npx playwright test --project=desktop --project=mobile   # 13 browser tests with a fake mic
 cd ../whisper && python -m pytest -q test_segmenter.py   # 7 tests, needs numpy + pytest
+cd ../indic && python -m pytest -q test_ctc.py            # 4 tests for the CTC decoder
 ```
 
 The end-to-end suite starts the real server with the demo engine, so it needs no API keys. GitHub Actions runs all
@@ -210,6 +226,7 @@ Server (`server/.env`, see `.env.example`):
 | `GEMINI_MODEL` / `GEMINI_FILE_MODEL` | `gemini-3.5-transcribe-live` / `gemini-3.5-transcribe` | Live and file models |
 | `AI_MODEL` | `gemini-3.5-flash-lite` | Summaries and translations |
 | `WHISPER_URL` | (empty) | Enables Whisper, e.g. `ws://localhost:8001/ws` |
+| `INDIC_URL` | (empty) | Enables IndicConformer, e.g. `ws://localhost:8002/ws` |
 | `STT_PROVIDER` | first configured | Default engine |
 | `MAX_UPLOAD_MB` | `25` | Largest audio upload |
 | `MAX_SESSION_MS` | `570000` (9.5 min) | Live recording cap; Gemini sessions end at 10 minutes |
@@ -221,12 +238,16 @@ Whisper sidecar (`docker-compose.yml`): `WHISPER_MODEL` (`base`; `small` and up 
 `WHISPER_DEVICE` (`cpu` or `cuda`), `WHISPER_INITIAL_PROMPT` (`none` disables the Hinglish style hint),
 `WHISPER_MAX_UTTERANCE_S` (`12`), `WHISPER_MAX_UPLOAD_MB` (`25`).
 
+IndicConformer sidecar: `HF_TOKEN` (required for the first download, from the root `.env`), `INDIC_REVISION` (model
+revision, pinned to the reviewed one), `INDIC_MAX_UTTERANCE_S` (`15`), `INDIC_MAX_UPLOAD_MB` (`25`). The sidecar does not
+run the model repository's Python code; `indic/engine.py` loads the ONNX files itself.
+
 ## Deploy
 
 The root `Dockerfile` builds one container that serves the UI, the REST API and the WebSocket. Run it on any host
 that supports WebSockets, with a Postgres database (managed Postgres such as Neon works with `DATABASE_SSL=true`) and
-`GEMINI_API_KEY`. Migrations run on boot. The Whisper sidecar is a separate image (`whisper/`) for a machine with
-enough CPU, or a GPU; point `WHISPER_URL` at it.
+`GEMINI_API_KEY`. Migrations run on boot. The Whisper and IndicConformer sidecars are separate images (`whisper/`,
+`indic/`) for a machine with enough CPU and RAM; point `WHISPER_URL` and `INDIC_URL` at them.
 
 ## Limitations
 
@@ -235,6 +256,8 @@ enough CPU, or a GPU; point `WHISPER_URL` at it.
 - For uploads where Gemini's timestamped result is incomplete, sentence times are estimated and speaker labels are lost.
 - Live Gemini sessions last at most 10 minutes; Vaani stops and saves at 9.5.
 - Playback uses the browser's voices, so quality for Indian languages depends on the device.
+- IndicConformer needs a language (no auto-detect), writes no punctuation, and writes English words in the Indian
+  script. Sindhi comes out in Devanagari, one of the two scripts Sindhi uses in India.
 
 ## License
 

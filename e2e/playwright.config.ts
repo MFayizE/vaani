@@ -44,6 +44,7 @@ export default defineConfig({
       // Empty values keep a developer's real keys and engines (server/.env) out of the test run.
       GEMINI_API_KEY: '',
       WHISPER_URL: '',
+      INDIC_URL: '',
       WEB_DIST: path.join(root, 'web', 'dist'),
     },
   },
