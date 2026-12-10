@@ -8,7 +8,7 @@ import { TranscriptionRepository } from '../src/repository.js';
 import { ProviderRegistry } from '../src/stt/registry.js';
 import type { SttHandlers, SttProvider, SttSession, SttStartOptions } from '../src/stt/types.js';
 
-export const TEST_DB_URL = process.env.DATABASE_URL_TEST ?? 'postgres://stt:stt@localhost:5433/stt_test';
+export const TEST_DB_URL = process.env.DATABASE_URL_TEST ?? 'postgres://vaani:vaani@localhost:5434/vaani_test';
 
 /** Creates the test database if it does not exist yet. */
 export async function ensureTestDatabase(): Promise<void> {

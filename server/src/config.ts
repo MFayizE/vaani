@@ -7,7 +7,7 @@ function num(value: string | undefined, fallback: number): number {
 
 export const config = {
   port: num(process.env.PORT, 8080),
-  databaseUrl: process.env.DATABASE_URL ?? 'postgres://stt:stt@localhost:5433/stt',
+  databaseUrl: process.env.DATABASE_URL ?? 'postgres://vaani:vaani@localhost:5434/vaani',
   databaseSsl: process.env.DATABASE_SSL === 'true',
   geminiApiKey: process.env.GEMINI_API_KEY ?? '',
   geminiModel: process.env.GEMINI_MODEL ?? 'gemini-3.5-transcribe-live',

@@ -11,12 +11,12 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: stt
-          POSTGRES_PASSWORD: stt
-          POSTGRES_DB: stt
-        ports: ["5433:5432"]
+          POSTGRES_USER: vaani
+          POSTGRES_PASSWORD: vaani
+          POSTGRES_DB: vaani
+        ports: ["5434:5432"]
         options: >-
-          --health-cmd "pg_isready -U stt" --health-interval 3s --health-retries 20
+          --health-cmd "pg_isready -U vaani" --health-interval 3s --health-retries 20
     defaults:
       run:
         working-directory: server

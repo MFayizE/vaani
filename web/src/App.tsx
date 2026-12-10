@@ -39,7 +39,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.title = route === 'history' ? 'History · Transcribe' : 'Record · Transcribe';
+    document.title = route === 'history' ? 'History · Vaani' : 'Record · Vaani';
   }, [route]);
 
   const nav = (
@@ -64,7 +64,7 @@ export function App() {
       <aside className="sidebar">
         <div className="wordmark">
           <span className="wordmark-dot" aria-hidden />
-          Transcribe
+          Vaani
         </div>
         <nav aria-label="Main">{nav}</nav>
         <div className="sidebar-foot">
@@ -87,7 +87,7 @@ export function App() {
       <header className="topbar">
         <div className="wordmark">
           <span className="wordmark-dot" aria-hidden />
-          Transcribe
+          Vaani
         </div>
       </header>
 

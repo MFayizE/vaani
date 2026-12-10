@@ -1,4 +1,4 @@
-# Speech to Text: real-time Hindi + English transcription
+# Vaani: real-time speech to text for Indian languages
 
 Speak into the browser and watch the text appear as you talk, including mixed Hindi and English
 ("Kal ki meeting 10 baje hai, please join on time"). Every recording is saved to PostgreSQL, and a
@@ -81,10 +81,9 @@ whisper/           faster-whisper sidecar (FastAPI WebSocket) + segmenter tests
 | Privacy | Audio goes to Google (free tier data may be used to improve products) | Audio never leaves your infrastructure |
 | Limits | 10 min per live session (the server stops at 9.5 min and saves) | Bounded by CPU |
 
-Both engines are implemented behind one interface
-(`server/src/stt/types.ts`). Locally `docker compose` runs the whisper sidecar; the free cloud deployment
-uses Gemini because free app tiers (512 MB RAM) cannot run Whisper comfortably. The whisper sidecar can also be
-deployed on its own (see [Deploy](#deploy)) and the app picks it up with one env var.
+Both are implemented behind one interface (`server/src/stt/types.ts`), so a cloud engine and a fully
+self-hosted open-source engine sit side by side. `docker compose` runs the whisper sidecar locally; it can also
+be deployed on its own (see [Deploy](#deploy)) and the app picks it up with one env var.
 
 Measured on an 8-core CPU in Docker (full results in [TESTING.md](TESTING.md)):
 
@@ -104,7 +103,7 @@ strongest on English.
 Requires Node 20+ and Docker.
 
 ```bash
-# 1. Postgres (port 5433) and the whisper sidecar (port 8001; first start downloads the model)
+# 1. Postgres (port 5434) and the whisper sidecar (port 8001; first start downloads the model)
 docker compose up -d db whisper
 
 # 2. API server
@@ -135,7 +134,7 @@ npm run stream-wav -- hinglish.wav --provider gemini           # add --tail 0 or
 
 ```bash
 docker compose up -d db
-cd server && npm test        # creates and migrates the stt_test database automatically
+cd server && npm test        # creates and migrates the vaani_test database automatically
 cd ../whisper && python -m pytest -q test_segmenter.py   # needs numpy + pytest
 ```
 
@@ -171,12 +170,9 @@ transcriptions (
 
 ## Deploy
 
-Free setup: **Neon** (Postgres) + **Render** (Docker web service, supports WebSockets).
-
-1. Create a Neon project and copy the connection string.
-2. Get a Gemini API key at https://aistudio.google.com/apikey.
-3. On Render, create a Blueprint from this repo (`render.yaml`), then set `DATABASE_URL` and `GEMINI_API_KEY`.
-   Migrations run on boot. The free plan sleeps after inactivity, so the first request can take ~30-60 s.
+The root `Dockerfile` builds one container that serves the UI, the REST API and the WebSocket. Run it on any
+host that supports WebSockets, with a Postgres database (managed Postgres such as Neon works; set
+`DATABASE_SSL=true`) and `GEMINI_API_KEY` from https://aistudio.google.com/apikey. Migrations run on boot.
 
 Optional, self-hosted Whisper in the cloud: the `whisper/` folder is a standalone Docker image. It can run as a
 Hugging Face Docker Space (free CPU tier, 16 GB RAM; set `app_port: 8001` in the Space README) or any VM. Then set
@@ -186,7 +182,7 @@ Hugging Face Docker Space (free CPU tier, 16 GB RAM; set `app_port: 8001` in the
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | `postgres://stt:stt@localhost:5433/stt` | Postgres connection |
+| `DATABASE_URL` | `postgres://vaani:vaani@localhost:5434/vaani` | Postgres connection |
 | `DATABASE_SSL` | `false` | `true` for hosted Postgres that requires TLS |
 | `GEMINI_API_KEY` | (empty) | Enables the Gemini provider |
 | `GEMINI_MODEL` | `gemini-3.5-transcribe-live` | Live transcription model |

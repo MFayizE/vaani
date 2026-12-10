@@ -1,16 +1,18 @@
+name: vaani
+
 services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: stt
-      POSTGRES_PASSWORD: stt
-      POSTGRES_DB: stt
+      POSTGRES_USER: vaani
+      POSTGRES_PASSWORD: vaani
+      POSTGRES_DB: vaani
     ports:
-      - "5433:5432"
+      - "5434:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U stt"]
+      test: ["CMD-SHELL", "pg_isready -U vaani"]
       interval: 3s
       retries: 20
 
@@ -31,7 +33,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://stt:stt@db:5432/stt
+      DATABASE_URL: postgres://vaani:vaani@db:5432/vaani
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       WHISPER_URL: ws://whisper:8001/ws
       PORT: 8080
