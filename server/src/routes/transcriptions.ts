@@ -5,7 +5,7 @@ import type { TranscriptionRepository } from '../repository.js';
 
 const idSchema = z.coerce.number().int().positive();
 
-const exportSchema = z.object({ format: z.enum(EXPORT_FORMATS).default('txt') });
+const exportSchema = z.object({ format: z.enum(EXPORT_FORMATS).default('txt'), lang: z.string().max(16).optional() });
 
 const listSchema = z.object({
   q: z.string().trim().max(200).optional(),
@@ -60,7 +60,7 @@ export function transcriptionsRouter(repo: TranscriptionRepository): Router {
         res.status(404).json({ error: 'Transcription not found' });
         return;
       }
-      res.json({ ...item, segments: await repo.segments(id) });
+      res.json({ ...item, segments: await repo.segments(id), translations: await repo.translations(id) });
     }),
   );
 
@@ -68,15 +68,28 @@ export function transcriptionsRouter(repo: TranscriptionRepository): Router {
     '/:id/export',
     wrap(async (req, res) => {
       const id = idSchema.parse(req.params.id);
-      const { format } = exportSchema.parse(req.query);
+      const { format, lang } = exportSchema.parse(req.query);
       const item = await repo.get(id);
       if (!item) {
         res.status(404).json({ error: 'Transcription not found' });
         return;
       }
-      const body = render(format, item, await repo.segments(id));
+      let segments = await repo.segments(id);
+      let subject = item;
+      if (lang) {
+        // Export a translation: same timings, translated text.
+        const translation = await repo.translation(id, lang);
+        if (!translation) {
+          res.status(404).json({ error: `No ${lang} translation for this transcription` });
+          return;
+        }
+        subject = { ...item, text: translation.text, language: lang };
+        segments =
+          translation.segments.length === segments.length ? segments.map((s, i) => ({ ...s, text: translation.segments[i] })) : [];
+      }
+      const body = render(format, subject, segments, { summary: item.summary, actionItems: item.actionItems });
       res.setHeader('Content-Type', contentType(format));
-      res.setHeader('Content-Disposition', contentDisposition(item, format));
+      res.setHeader('Content-Disposition', contentDisposition(item, format, lang ?? ''));
       res.send(body);
     }),
   );

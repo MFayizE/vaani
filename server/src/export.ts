@@ -95,14 +95,16 @@ export function contentType(format: ExportFormat): string {
  * Content-Disposition with an ASCII fallback name and the real (possibly non-Latin) title in filename*.
  * "मुझे kal tak report" -> filename="transcription-12.srt"; filename*=UTF-8''%E0%A4%AE...srt
  */
-export function contentDisposition(t: Transcription, format: ExportFormat): string {
-  const base =
+export function contentDisposition(t: Transcription, format: ExportFormat, suffix = ''): string {
+  const titled =
     t.title
       .trim()
       .replace(/[\\/:*?"<>|\x00-\x1F]+/g, ' ')
       .replace(/\s+/g, ' ')
       .slice(0, 80)
       .replace(/[.\s]+$/, '') || `transcription-${t.id}`;
+  // Translations get the language code appended, e.g. "Standup-ta-IN.srt".
+  const base = suffix ? `${titled}-${suffix}` : titled;
   const ascii =
     base
       .replace(/[^A-Za-z0-9_-]+/g, '-')

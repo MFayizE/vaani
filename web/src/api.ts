@@ -7,6 +7,17 @@ export interface Transcription {
   durationMs: number | null;
   createdAt: string;
   updatedAt: string;
+  summary: string | null;
+  actionItems: string[] | null;
+  summaryLanguage: string | null;
+}
+
+export interface Translation {
+  language: string;
+  text: string;
+  /** Translated text per segment, same order as the transcription's segments; empty without segments. */
+  segments: string[];
+  createdAt: string;
 }
 
 export interface Segment {
@@ -18,6 +29,7 @@ export interface Segment {
 
 export interface TranscriptionDetail extends Transcription {
   segments: Segment[];
+  translations: Translation[];
 }
 
 export const EXPORT_FORMATS = [
@@ -28,8 +40,9 @@ export const EXPORT_FORMATS = [
   { format: 'json', label: 'JSON', ext: '.json' },
 ] as const;
 
-export function exportUrl(id: number, format: string): string {
-  return `/api/transcriptions/${id}/export?format=${format}`;
+/** lang: a translation's language code, to export the translation instead of the original. */
+export function exportUrl(id: number, format: string, lang?: string): string {
+  return `/api/transcriptions/${id}/export?format=${format}${lang ? `&lang=${encodeURIComponent(lang)}` : ''}`;
 }
 
 export interface Page {
@@ -65,6 +78,7 @@ export interface AppConfig {
   engines: Record<string, EngineInfo>;
   languages: LanguageInfo[];
   upload: { maxMb: number; extensions: string[] };
+  ai: { enabled: boolean; model: string | null };
 }
 
 export class ApiError extends Error {
@@ -108,6 +122,12 @@ export const api = {
   update: (id: number, data: { title?: string; text?: string }) =>
     http<Transcription>(`/api/transcriptions/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   remove: (id: number) => http<void>(`/api/transcriptions/${id}`, { method: 'DELETE' }),
+  summarize: (id: number, language: string) =>
+    http<Transcription>(`/api/transcriptions/${id}/summary`, { method: 'POST', body: JSON.stringify({ language }) }),
+  translate: (id: number, language: string) =>
+    http<Translation>(`/api/transcriptions/${id}/translations`, { method: 'POST', body: JSON.stringify({ language }) }),
+  removeTranslation: (id: number, language: string) =>
+    http<void>(`/api/transcriptions/${id}/translations/${encodeURIComponent(language)}`, { method: 'DELETE' }),
 };
 
 export interface UploadRequest {

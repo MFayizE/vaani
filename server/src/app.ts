@@ -4,9 +4,11 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { ZodError } from 'zod';
+import type { Assistant } from './ai.js';
 import { ENGINE_CAPS, LANGUAGES, engineLabel, isEngineId } from './languages.js';
 import { handleLiveConnection, type LiveOptions } from './live.js';
 import type { TranscriptionRepository } from './repository.js';
+import { aiRouter } from './routes/ai.js';
 import { transcriptionsRouter } from './routes/transcriptions.js';
 import { ACCEPTED_EXTENSIONS, uploadRouter } from './routes/upload.js';
 import type { ProviderRegistry } from './stt/registry.js';
@@ -16,10 +18,11 @@ export interface AppDeps {
   registry: ProviderRegistry;
   webDist?: string;
   maxUploadMb?: number;
+  assistant?: Assistant;
   live?: Partial<LiveOptions>;
 }
 
-export function buildServer({ repo, registry, webDist, live, maxUploadMb = 25 }: AppDeps): Server {
+export function buildServer({ repo, registry, webDist, live, maxUploadMb = 25, assistant }: AppDeps): Server {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '256kb' }));
@@ -39,6 +42,7 @@ export function buildServer({ repo, registry, webDist, live, maxUploadMb = 25 }:
           .map((p) => [p, { label: engineLabel(p), ...ENGINE_CAPS[p], files: !!registry.get(p)?.transcribeFile, speakers: p === 'gemini' }]),
       ),
       upload: { maxMb: maxUploadMb, extensions: ACCEPTED_EXTENSIONS },
+      ai: { enabled: !!assistant, model: assistant?.model ?? null },
       languages: LANGUAGES.map(({ code, name, native, engines }) => ({
         code,
         name,
@@ -49,6 +53,7 @@ export function buildServer({ repo, registry, webDist, live, maxUploadMb = 25 }:
   });
 
   app.use('/api/transcriptions', uploadRouter(repo, registry, maxUploadMb));
+  app.use('/api/transcriptions', aiRouter(repo, assistant));
   app.use('/api/transcriptions', transcriptionsRouter(repo));
 
   app.use('/api', (_req, res) => {

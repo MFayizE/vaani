@@ -1,6 +1,7 @@
 import pg from 'pg';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
+import type { Assistant } from '../src/ai.js';
 import { buildServer } from '../src/app.js';
 import { migrate } from '../src/db.js';
 import type { LiveOptions } from '../src/live.js';
@@ -33,7 +34,7 @@ export async function setupDb(): Promise<pg.Pool> {
 }
 
 export async function resetDb(pool: pg.Pool): Promise<void> {
-  await pool.query('TRUNCATE transcriptions, segments RESTART IDENTITY CASCADE');
+  await pool.query('TRUNCATE transcriptions, segments, translations RESTART IDENTITY CASCADE');
 }
 
 /**
@@ -62,8 +63,14 @@ export class MockProvider implements SttProvider {
   }
 }
 
-export async function startTestServer(pool: pg.Pool, providers: SttProvider[] = [], live?: Partial<LiveOptions>, maxUploadMb?: number) {
-  const server: Server = buildServer({ repo: new TranscriptionRepository(pool), registry: new ProviderRegistry(providers), live, maxUploadMb });
+export async function startTestServer(
+  pool: pg.Pool,
+  providers: SttProvider[] = [],
+  live?: Partial<LiveOptions>,
+  maxUploadMb?: number,
+  assistant?: Assistant,
+) {
+  const server: Server = buildServer({ repo: new TranscriptionRepository(pool), registry: new ProviderRegistry(providers), live, maxUploadMb, assistant });
   await new Promise<void>((resolve) => server.listen(0, resolve));
   const { port } = server.address() as AddressInfo;
   return {

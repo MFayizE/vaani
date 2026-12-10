@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GeminiAssistant } from './ai.js';
 import { buildServer } from './app.js';
 import { config } from './config.js';
 import { createPool, migrate } from './db.js';
@@ -24,6 +25,7 @@ async function main() {
     webDist: config.webDist || path.resolve(here, '../../web/dist'),
     live: { maxSessionMs: config.maxSessionMs, startTimeoutMs: config.startTimeoutMs },
     maxUploadMb: config.maxUploadMb,
+    assistant: config.geminiApiKey ? new GeminiAssistant(config.geminiApiKey, config.aiModel) : undefined,
   });
 
   server.listen(config.port, () => {

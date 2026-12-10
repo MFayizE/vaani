@@ -3,7 +3,7 @@ import { ChevronDown, Download } from 'lucide-react';
 import { EXPORT_FORMATS, exportUrl } from '../api';
 
 /** "Export" button with a list of download links (the server sends them as attachments). */
-export function ExportMenu({ id, compact = false }: { id: number; compact?: boolean }) {
+export function ExportMenu({ id, compact = false, lang }: { id: number; compact?: boolean; lang?: string }) {
   const [open, setOpen] = useState(false);
   // Opens toward the side with room: right-aligned by default, left-aligned near the left edge (phones).
   const [alignLeft, setAlignLeft] = useState(false);
@@ -56,7 +56,7 @@ export function ExportMenu({ id, compact = false }: { id: number; compact?: bool
         <ul className={`menu-list${alignLeft ? ' is-left' : ''}`} id={menuId}>
           {EXPORT_FORMATS.map(({ format, label, ext }) => (
             <li key={format}>
-              <a className="menu-item" href={exportUrl(id, format)} download onClick={() => setOpen(false)}>
+              <a className="menu-item" href={exportUrl(id, format, lang)} download onClick={() => setOpen(false)}>
                 <span>{label}</span>
                 <span className="menu-hint">{ext}</span>
               </a>

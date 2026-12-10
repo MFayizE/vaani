@@ -9,6 +9,18 @@ export interface Transcription {
   durationMs: number | null;
   createdAt: string;
   updatedAt: string;
+  /** AI summary, if one was generated (cleared when the text is edited). */
+  summary: string | null;
+  actionItems: string[] | null;
+  summaryLanguage: string | null;
+}
+
+export interface Translation {
+  language: string;
+  text: string;
+  /** One translated text per segment of the transcription, same order; empty when it has no segments. */
+  segments: string[];
+  createdAt: string;
 }
 
 export interface Segment {
@@ -44,9 +56,12 @@ interface Row {
   duration_ms: number | null;
   created_at: Date;
   updated_at: Date;
+  summary: string | null;
+  action_items: string[] | null;
+  summary_language: string | null;
 }
 
-const COLUMNS = 'id, title, text, language, provider, duration_ms, created_at, updated_at';
+const COLUMNS = 'id, title, text, language, provider, duration_ms, created_at, updated_at, summary, action_items, summary_language';
 
 function toModel(row: Row): Transcription {
   return {
@@ -58,6 +73,9 @@ function toModel(row: Row): Transcription {
     durationMs: row.duration_ms,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
+    summary: row.summary,
+    actionItems: row.action_items,
+    summaryLanguage: row.summary_language,
   };
 }
 
@@ -106,16 +124,11 @@ export class TranscriptionRepository {
   async create(input: NewTranscription): Promise<Transcription> {
     const text = clean(input.text);
     return this.transaction(async (client) => {
+      const title = clean(input.title ?? '');
       const res = await client.query<Row>(
-        `INSERT INTO transcriptions (title, text, language, provider, duration_ms)
-         VALUES ($1, $2, $3, $4, $5) RETURNING ${COLUMNS}`,
-        [
-          clean(input.title ?? '') || defaultTitle(text),
-          text,
-          input.language ?? null,
-          input.provider ?? 'manual',
-          input.durationMs ?? null,
-        ],
+        `INSERT INTO transcriptions (title, title_custom, text, language, provider, duration_ms)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${COLUMNS}`,
+        [title || defaultTitle(text), !!title, text, input.language ?? null, input.provider ?? 'manual', input.durationMs ?? null],
       );
       const created = toModel(res.rows[0]);
       const segments = (input.segments ?? []).map((seg) => ({ ...seg, text: clean(seg.text) })).filter((seg) => seg.text);
@@ -182,6 +195,11 @@ export class TranscriptionRepository {
         sets.push(`${column} = $${params.length}`);
       }
     }
+    if (input.title !== undefined) {
+      // A title the person typed is theirs; a cleared title is generated again and may be replaced by AI.
+      params.push(!!clean(input.title));
+      sets.push(`title_custom = $${params.length}`);
+    }
     if (!sets.length) return this.get(id);
     params.push(id);
     return this.transaction(async (client) => {
@@ -193,12 +211,60 @@ export class TranscriptionRepository {
         params,
       );
       if (!res.rows[0]) return null;
-      // Edited text no longer matches the timed segments, so drop them rather than export stale subtitles.
+      // Edited text no longer matches what was derived from it: drop segments (no stale subtitles),
+      // translations and the AI summary.
       if (before?.rows[0] && before.rows[0].text !== patch.text) {
         await client.query('DELETE FROM segments WHERE transcription_id = $1', [id]);
+        await client.query('DELETE FROM translations WHERE transcription_id = $1', [id]);
+        const cleared = await client.query<Row>(
+          `UPDATE transcriptions SET summary = NULL, action_items = NULL, summary_language = NULL
+           WHERE id = $1 RETURNING ${COLUMNS}`,
+          [id],
+        );
+        return toModel(cleared.rows[0]);
       }
       return toModel(res.rows[0]);
     });
+  }
+
+  /** Stores an AI summary; the AI title replaces the title only when nobody chose one. */
+  async saveSummary(id: number, s: { title: string; summary: string; actionItems: string[]; language: string }): Promise<Transcription | null> {
+    const res = await this.pool.query<Row>(
+      `UPDATE transcriptions
+       SET summary = $2, action_items = $3::jsonb, summary_language = $4,
+           title = CASE WHEN NOT title_custom AND $5 <> '' THEN $5 ELSE title END
+       WHERE id = $1 RETURNING ${COLUMNS}`,
+      [id, clean(s.summary), JSON.stringify(s.actionItems.map(clean).filter(Boolean)), s.language, clean(s.title).slice(0, 200)],
+    );
+    return res.rows[0] ? toModel(res.rows[0]) : null;
+  }
+
+  async translations(id: number): Promise<Translation[]> {
+    const res = await this.pool.query<{ language: string; text: string; segments: string[]; created_at: Date }>(
+      'SELECT language, text, segments, created_at FROM translations WHERE transcription_id = $1 ORDER BY created_at',
+      [id],
+    );
+    return res.rows.map((r) => ({ language: r.language, text: r.text, segments: r.segments, createdAt: r.created_at.toISOString() }));
+  }
+
+  async translation(id: number, language: string): Promise<Translation | null> {
+    return (await this.translations(id)).find((t) => t.language === language) ?? null;
+  }
+
+  async saveTranslation(id: number, language: string, text: string, segments: string[]): Promise<Translation> {
+    const res = await this.pool.query<{ language: string; text: string; segments: string[]; created_at: Date }>(
+      `INSERT INTO translations (transcription_id, language, text, segments) VALUES ($1, $2, $3, $4::jsonb)
+       ON CONFLICT (transcription_id, language) DO UPDATE SET text = EXCLUDED.text, segments = EXCLUDED.segments, created_at = now()
+       RETURNING language, text, segments, created_at`,
+      [id, language, clean(text), JSON.stringify(segments.map(clean))],
+    );
+    const r = res.rows[0];
+    return { language: r.language, text: r.text, segments: r.segments, createdAt: r.created_at.toISOString() };
+  }
+
+  async removeTranslation(id: number, language: string): Promise<boolean> {
+    const res = await this.pool.query('DELETE FROM translations WHERE transcription_id = $1 AND language = $2', [id, language]);
+    return (res.rowCount ?? 0) > 0;
   }
 
   async remove(id: number): Promise<boolean> {

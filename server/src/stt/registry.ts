@@ -32,7 +32,7 @@ export class ProviderRegistry {
 export function providersFromConfig(config: AppConfig): ProviderRegistry {
   const list: SttProvider[] = [];
   if (config.geminiApiKey) {
-    list.push(new GeminiLiveProvider(config.geminiApiKey, config.geminiModel, config.finalizeTimeoutMs));
+    list.push(new GeminiLiveProvider(config.geminiApiKey, config.geminiModel, config.finalizeTimeoutMs, config.geminiFileModel));
   }
   if (config.whisperUrl) list.push(new WhisperProvider(config.whisperUrl, config.whisperFinalizeTimeoutMs));
   return new ProviderRegistry(list, config.defaultProvider);

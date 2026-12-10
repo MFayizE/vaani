@@ -11,6 +11,10 @@ export const config = {
   databaseSsl: process.env.DATABASE_SSL === 'true',
   geminiApiKey: process.env.GEMINI_API_KEY ?? '',
   geminiModel: process.env.GEMINI_MODEL ?? 'gemini-3.5-transcribe-live',
+  /** Batch model for uploaded files. */
+  geminiFileModel: process.env.GEMINI_FILE_MODEL ?? 'gemini-3.5-transcribe',
+  /** Text model for summaries and translations. */
+  aiModel: process.env.AI_MODEL ?? 'gemini-3.5-flash-lite',
   whisperUrl: process.env.WHISPER_URL ?? '',
   /** Provider used when the client does not ask for one: "gemini" or "whisper". */
   defaultProvider: process.env.STT_PROVIDER ?? '',
