@@ -192,7 +192,9 @@ cd ../indic && python -m pytest -q test_ctc.py            # 4 tests for the CTC 
 The end-to-end suite starts the real server with the demo engine, so it needs no API keys. Besides the user flows it
 runs axe accessibility checks (WCAG 2.1 AA, light and dark, in Chrome and WebKit), fails on any Content-Security-Policy violation, and
 covers offline starts, a browser that cannot start audio, very long and right-to-left text, keyboard-only use, framing, sign-in and rate limits.
-GitHub Actions runs all of it on every push, plus CodeQL. Live results with real engines and real speech are in [TESTING.md](TESTING.md).
+GitHub Actions runs all of it on every push, plus CodeQL. It also builds the three Docker images and checks each
+one: sidecar tests on the image's own Python, decoding of WAV, MP3, WebM, Ogg, M4A and FLAC uploads, non-root users,
+and the app starting with its database and security checks. Live results with real engines and real speech are in [TESTING.md](TESTING.md).
 
 Helpers for working without a microphone:
 

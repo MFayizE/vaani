@@ -225,6 +225,11 @@ clips) was complete every time. Picking the spoken languages, or using IndicConf
 9. When the browser could not start audio, recording sat on "Connecting" forever with no message. Firefox without a
    sound output device never finishes starting its audio engine (found on CI's headless Linux runner). Vaani now
    gives up after 5 s and says to check the sound device. CI runs PulseAudio so Firefox can record there.
+10. A dependency update would have broken Whisper file uploads. Dependabot proposed Python 3.13 for the Whisper image;
+    pip then installs PyAV 19, which removed an argument faster-whisper 1.2.1 (the latest) still passes, so every
+    upload failed with `open() got an unexpected keyword argument 'metadata_errors'`. All of CI passed, because it
+    never built the images. PyAV is now pinned to 18 for Whisper, and a CI job builds the three images and checks
+    that each one decodes the common upload formats, runs as a non-root user, and starts.
 
 ## Bugs found by the first round and fixed
 
