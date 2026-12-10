@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+# Least privilege for the workflow token: these jobs only read the repository.
+permissions:
+  contents: read
+
 jobs:
   server:
     runs-on: ubuntu-latest
@@ -72,10 +76,11 @@ jobs:
         working-directory: server
       - run: npm ci && npm run build
         working-directory: web
-      - run: npm ci && npx playwright install --with-deps chromium
+      - run: npm ci && npx playwright install --with-deps chromium firefox webkit
         working-directory: e2e
-      # Runs the real server with the scripted demo engine (FAKE_ENGINES), so no API keys are needed.
-      - run: npx playwright test --project=desktop --project=mobile
+      # Runs the real server with the scripted demo engine (FAKE_ENGINES), so no API keys are needed, plus a
+      # second server with sign-in and tight limits. Chrome, Firefox, WebKit and a phone viewport.
+      - run: npx playwright test --project=desktop --project=firefox --project=webkit --project=mobile --project=security
         working-directory: e2e
       - uses: actions/upload-artifact@v7
         if: failure()
