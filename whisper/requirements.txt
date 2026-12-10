@@ -3,6 +3,6 @@ faster-whisper==1.2.1
 # PyAV 19 and every file upload would fail, so pin it until faster-whisper supports it.
 av==18.1.1
 fastapi==0.165.2
-uvicorn[standard]==0.54.0
+uvicorn[standard]==0.56.0
 numpy<3
 python-multipart==0.0.34
