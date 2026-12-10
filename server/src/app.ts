@@ -8,16 +8,18 @@ import { ENGINE_CAPS, LANGUAGES, engineLabel, isEngineId } from './languages.js'
 import { handleLiveConnection, type LiveOptions } from './live.js';
 import type { TranscriptionRepository } from './repository.js';
 import { transcriptionsRouter } from './routes/transcriptions.js';
+import { ACCEPTED_EXTENSIONS, uploadRouter } from './routes/upload.js';
 import type { ProviderRegistry } from './stt/registry.js';
 
 export interface AppDeps {
   repo: TranscriptionRepository;
   registry: ProviderRegistry;
   webDist?: string;
+  maxUploadMb?: number;
   live?: Partial<LiveOptions>;
 }
 
-export function buildServer({ repo, registry, webDist, live }: AppDeps): Server {
+export function buildServer({ repo, registry, webDist, live, maxUploadMb = 25 }: AppDeps): Server {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '256kb' }));
@@ -31,7 +33,12 @@ export function buildServer({ repo, registry, webDist, live }: AppDeps): Server 
     res.json({
       providers,
       defaultProvider: registry.defaultName(),
-      engines: Object.fromEntries(providers.filter(isEngineId).map((p) => [p, { label: engineLabel(p), ...ENGINE_CAPS[p] }])),
+      engines: Object.fromEntries(
+        providers
+          .filter(isEngineId)
+          .map((p) => [p, { label: engineLabel(p), ...ENGINE_CAPS[p], files: !!registry.get(p)?.transcribeFile, speakers: p === 'gemini' }]),
+      ),
+      upload: { maxMb: maxUploadMb, extensions: ACCEPTED_EXTENSIONS },
       languages: LANGUAGES.map(({ code, name, native, engines }) => ({
         code,
         name,
@@ -41,6 +48,7 @@ export function buildServer({ repo, registry, webDist, live }: AppDeps): Server 
     });
   });
 
+  app.use('/api/transcriptions', uploadRouter(repo, registry, maxUploadMb));
   app.use('/api/transcriptions', transcriptionsRouter(repo));
 
   app.use('/api', (_req, res) => {

@@ -62,8 +62,8 @@ export class MockProvider implements SttProvider {
   }
 }
 
-export async function startTestServer(pool: pg.Pool, providers: SttProvider[] = [], live?: Partial<LiveOptions>) {
-  const server: Server = buildServer({ repo: new TranscriptionRepository(pool), registry: new ProviderRegistry(providers), live });
+export async function startTestServer(pool: pg.Pool, providers: SttProvider[] = [], live?: Partial<LiveOptions>, maxUploadMb?: number) {
+  const server: Server = buildServer({ repo: new TranscriptionRepository(pool), registry: new ProviderRegistry(providers), live, maxUploadMb });
   await new Promise<void>((resolve) => server.listen(0, resolve));
   const { port } = server.address() as AddressInfo;
   return {

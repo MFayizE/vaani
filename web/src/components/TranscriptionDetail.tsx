@@ -7,6 +7,13 @@ import { ExportMenu } from './ExportMenu';
 
 const ICON = { size: 16, strokeWidth: 1.5, 'aria-hidden': true } as const;
 
+/** Engines label speakers with raw ids ("spk:0", "spk_2"); number them by order of appearance instead. */
+function speakerNames(segments: { speaker: string | null }[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const s of segments) if (s.speaker && !names.has(s.speaker)) names.set(s.speaker, `Speaker ${names.size + 1}`);
+  return names;
+}
+
 /** One transcription: timestamped segments, playback, copy and export. */
 export function TranscriptionDetail({ id }: { id: number; config: AppConfig | null }) {
   const [item, setItem] = useState<Detail | null>(null);
@@ -35,6 +42,8 @@ export function TranscriptionDetail({ id }: { id: number; config: AppConfig | nu
       setError('Could not copy. Select the text and copy it manually.');
     }
   }
+
+  const speakers = speakerNames(item?.segments ?? []);
 
   return (
     <div className="page">
@@ -105,7 +114,12 @@ export function TranscriptionDetail({ id }: { id: number; config: AppConfig | nu
                 {item.segments.map((s, i) => (
                   <li key={i} className="segment">
                     <span className="segment-time num">{clock(s.startMs)}</span>
-                    <p dir="auto">{s.text}</p>
+                    <div className="min-w-0">
+                      {s.speaker && (i === 0 || item.segments[i - 1].speaker !== s.speaker) && (
+                        <span className="speaker">{speakers.get(s.speaker)}</span>
+                      )}
+                      <p dir="auto">{s.text}</p>
+                    </div>
                   </li>
                 ))}
               </ol>

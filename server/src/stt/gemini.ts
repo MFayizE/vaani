@@ -1,5 +1,35 @@
 import { GoogleGenAI, Modality, type LiveServerMessage, type Session } from '@google/genai';
-import type { SttHandlers, SttProvider, SttSession, SttStartOptions } from './types.js';
+import { parseOffset, reconcileTimed, wordsToSegments, type TimedWord } from '../segments.js';
+import type { FileInput, FileResult, SttHandlers, SttProvider, SttSession, SttStartOptions } from './types.js';
+
+interface InteractionResponse {
+  error?: { message?: string };
+  steps?: {
+    content?: {
+      text?: string;
+      annotations?: { type?: string; start_index?: number; end_index?: number; start_offset?: string; end_offset?: string; speaker?: string }[];
+    }[];
+  }[];
+}
+
+type ContentPart = NonNullable<NonNullable<InteractionResponse['steps']>[number]['content']>[number];
+
+function textParts(body: InteractionResponse): ContentPart[] {
+  return (body.steps ?? []).flatMap((s) => s.content ?? []).filter((c) => typeof c.text === 'string');
+}
+
+function textOf(body: InteractionResponse): string {
+  return textParts(body)
+    .map((p) => p.text!.trim())
+    .join(' ')
+    .trim();
+}
+
+/** Word offsets index into one part's own text, so timings are only usable when there is exactly one part. */
+function singlePart(body: InteractionResponse): ContentPart | null {
+  const parts = textParts(body);
+  return parts.length === 1 ? parts[0] : null;
+}
 
 /**
  * Gemini Live API, transcription-only model (gemini-3.5-transcribe-live).
@@ -12,11 +42,86 @@ export class GeminiLiveProvider implements SttProvider {
   private readonly ai: GoogleGenAI;
 
   constructor(
-    apiKey: string,
+    private readonly apiKey: string,
     private readonly model: string,
     private readonly finalizeTimeoutMs = 4000,
+    private readonly fileModel = 'gemini-3.5-transcribe',
   ) {
     this.ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1beta' } });
+  }
+
+  /**
+   * Whole-file transcription with the batch model through the Interactions API.
+   *
+   * Two requests run in parallel: plain verbatim (the transcript of record) and verbatim with word
+   * timestamps (and speaker labels when asked). Testing showed the timestamped mode can silently drop
+   * sentences on code-mixed speech (48 of 173 characters on a Hinglish clip), while plain mode is complete.
+   * reconcileTimed() keeps the word timings when they cover the plain text and otherwise falls back to the
+   * full text spread over the audio's duration.
+   *
+   * Inline audio is limited to 20 MB per request including base64 overhead, so larger files go through the
+   * Files API first and are deleted afterwards.
+   */
+  async transcribeFile(input: FileInput): Promise<FileResult> {
+    const INLINE_LIMIT = 14 * 1024 * 1024;
+    let uploaded: { name?: string; uri?: string } | null = null;
+    try {
+      let audio: Record<string, unknown>;
+      if (input.data.length <= INLINE_LIMIT) {
+        audio = { type: 'audio', data: input.data.toString('base64'), mime_type: input.mimeType };
+      } else {
+        uploaded = await this.ai.files.upload({
+          file: new Blob([new Uint8Array(input.data)], { type: input.mimeType }),
+          config: { mimeType: input.mimeType, displayName: input.fileName },
+        });
+        audio = { type: 'audio', uri: uploaded.uri, mime_type: input.mimeType };
+      }
+
+      // Either request alone still gives a usable result; only both failing is an error.
+      const [plainRes, timedRes] = await Promise.allSettled([
+        this.interact(audio, input.languageCodes, { type: 'verbatim' }),
+        this.interact(audio, input.languageCodes, {
+          type: 'verbatim',
+          timestamp_granularities: ['word'],
+          ...(input.speakers ? { diarization_mode: 'speaker' } : {}),
+        }),
+      ]);
+      if (plainRes.status === 'rejected' && timedRes.status === 'rejected') throw plainRes.reason;
+      const timed = timedRes.status === 'fulfilled' ? timedRes.value : null;
+      const timedPart = timed ? singlePart(timed) : null;
+      const plainText = plainRes.status === 'fulfilled' ? textOf(plainRes.value) : (timedPart?.text ?? '');
+      const words: TimedWord[] = (timedPart?.annotations ?? [])
+        .filter((a) => a.type === 'word_info' && a.start_index != null && a.end_index != null)
+        .map((a) => ({
+          startIndex: a.start_index!,
+          endIndex: a.end_index!,
+          startMs: parseOffset(a.start_offset),
+          endMs: parseOffset(a.end_offset),
+          speaker: a.speaker ?? null,
+        }));
+      const timedSegments = words.length ? wordsToSegments(timedPart!.text!, words) : [];
+      return reconcileTimed(plainText, timedPart?.text ?? '', timedSegments, input.durationHintMs ?? null);
+    } finally {
+      if (uploaded?.name) await this.ai.files.delete({ name: uploaded.name }).catch(() => {});
+    }
+  }
+
+  private async interact(audio: Record<string, unknown>, languageCodes: string[], mode: Record<string, unknown>): Promise<InteractionResponse> {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
+      body: JSON.stringify({
+        model: this.fileModel,
+        input: [{ type: 'user_input', content: [audio] }],
+        generation_config: { transcription_config: { language_codes: languageCodes, mode } },
+      }),
+    });
+    const body = (await res.json().catch(() => ({}))) as InteractionResponse;
+    if (res.status === 429) {
+      throw new Error('Gemini is rate limiting requests (the free tier allows a few file transcriptions per minute). Wait a minute and try again.');
+    }
+    if (!res.ok) throw new Error(`Gemini transcription failed (${res.status}): ${body.error?.message ?? 'unknown error'}`);
+    return body;
   }
 
   async start(options: SttStartOptions, handlers: SttHandlers): Promise<SttSession> {

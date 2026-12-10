@@ -5,6 +5,7 @@ const STORAGE_KEY = 'vaani.speech-settings';
 
 interface Stored {
   provider?: string;
+  fileProvider?: string;
   language?: string;
   mixed?: boolean;
 }
@@ -42,10 +43,15 @@ export interface SpeechSettings {
   ready: boolean;
 }
 
-/** Language + engine choice shared by live recording and file upload, remembered per browser. */
-export function useSpeechSettings(config: AppConfig | null): SpeechSettings {
+/**
+ * Language + engine choice shared by live recording and file upload, remembered per browser.
+ * In "file" mode, engines that only stream (no file support) are not offered.
+ */
+export function useSpeechSettings(config: AppConfig | null, mode: 'live' | 'file' = 'live'): SpeechSettings {
   const initial = useMemo(load, []);
-  const [provider, setProviderState] = useState(initial.provider ?? '');
+  // Live and upload pages remember their own engine; the language choice is shared.
+  const providerKey = mode === 'file' ? 'fileProvider' : 'provider';
+  const [provider, setProviderState] = useState((initial as Record<string, string | undefined>)[providerKey] ?? '');
   const [language, setLanguageState] = useState(initial.language ?? 'auto');
   const [mixed, setMixed] = useState(initial.mixed ?? false);
 
@@ -54,6 +60,7 @@ export function useSpeechSettings(config: AppConfig | null): SpeechSettings {
   const engineProblem = (engine: string, lang = language): string | null => {
     const info = config?.engines[engine];
     if (!info) return null; // unknown engine (custom build): let the server decide
+    if (mode === 'file' && !info.files) return 'live only';
     if (lang === 'auto') return info.autoDetect ? null : 'needs a language';
     const l = languages.get(lang);
     if (!l) return null;
@@ -75,7 +82,7 @@ export function useSpeechSettings(config: AppConfig | null): SpeechSettings {
     if (config && language !== 'auto' && !languages.has(language)) setLanguageState('auto');
   }, [config, language, languages]);
 
-  useEffect(() => save({ provider, language, mixed }), [provider, language, mixed]);
+  useEffect(() => save({ ...load(), [providerKey]: provider, language, mixed }), [provider, language, mixed, providerKey]);
 
   const canMix = language !== 'auto' && language !== 'en-IN' && !!config?.engines[provider]?.multiLanguage;
   const codes = language === 'auto' ? [] : canMix && mixed ? [language, 'en-IN'] : [language];

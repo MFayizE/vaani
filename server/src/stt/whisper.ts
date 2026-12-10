@@ -1,5 +1,6 @@
 import WebSocket from 'ws';
-import type { SttHandlers, SttProvider, SttSession, SttStartOptions } from './types.js';
+import { splitSegment } from '../segments.js';
+import type { FileInput, FileResult, SttHandlers, SttProvider, SttSession, SttStartOptions } from './types.js';
 
 /**
  * Self-hosted open-source STT: the faster-whisper sidecar in /whisper.
@@ -16,6 +17,42 @@ export class WhisperProvider implements SttProvider {
     private readonly url: string,
     private readonly finalizeTimeoutMs = 45_000,
   ) {}
+
+  /** ws://host:8001/ws -> http://host:8001/transcribe (same sidecar). */
+  private fileUrl(): string {
+    const url = new URL(this.url);
+    url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+    url.pathname = url.pathname.replace(/\/ws\/?$/, '') + '/transcribe';
+    return url.toString();
+  }
+
+  async transcribeFile(input: FileInput): Promise<FileResult> {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(input.data)], { type: input.mimeType }), input.fileName);
+    // Whisper takes one ISO 639-1 code; several hints means auto-detect.
+    if (input.languageCodes.length === 1) form.append('language', input.languageCodes[0].split('-')[0]);
+    let res: Response;
+    try {
+      res = await fetch(this.fileUrl(), { method: 'POST', body: form });
+    } catch (err) {
+      console.error(`Whisper file request failed: ${(err as Error).message}`);
+      throw new Error('Cannot reach the Whisper service. Check that it is running, or pick another engine.');
+    }
+    const body = (await res.json().catch(() => ({}))) as {
+      detail?: string;
+      text?: string;
+      duration?: number;
+      segments?: { start: number; end: number; text: string }[];
+    };
+    if (!res.ok) throw new Error(body.detail ?? `Whisper transcription failed (${res.status})`);
+    const durationMs = body.duration != null ? Math.round(body.duration * 1000) : null;
+    // Whisper pads its last segment past the end of the audio; keep timings inside the recording.
+    const clamp = (ms: number) => (durationMs != null ? Math.min(ms, durationMs) : ms);
+    const segments = (body.segments ?? []).flatMap((s) =>
+      splitSegment({ startMs: clamp(Math.round(s.start * 1000)), endMs: clamp(Math.round(s.end * 1000)), text: s.text }),
+    );
+    return { text: body.text ?? '', segments, durationMs };
+  }
 
   async start(options: SttStartOptions, handlers: SttHandlers): Promise<SttSession> {
     const ws = new WebSocket(this.url);

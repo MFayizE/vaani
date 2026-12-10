@@ -45,6 +45,10 @@ export interface EngineInfo {
   autoDetect: boolean;
   /** Accepts several language hints at once (code-mixed speech). */
   multiLanguage: boolean;
+  /** Can transcribe uploaded files. */
+  files: boolean;
+  /** Can label speakers in uploaded files. */
+  speakers: boolean;
 }
 
 export interface LanguageInfo {
@@ -60,6 +64,7 @@ export interface AppConfig {
   defaultProvider: string | null;
   engines: Record<string, EngineInfo>;
   languages: LanguageInfo[];
+  upload: { maxMb: number; extensions: string[] };
 }
 
 export class ApiError extends Error {
@@ -104,6 +109,44 @@ export const api = {
     http<Transcription>(`/api/transcriptions/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   remove: (id: number) => http<void>(`/api/transcriptions/${id}`, { method: 'DELETE' }),
 };
+
+export interface UploadRequest {
+  file: File;
+  provider: string;
+  languageCodes: string[];
+  speakers: boolean;
+  /** Length measured by the browser, if it could decode the file. */
+  durationMs: number | null;
+  onProgress: (fraction: number) => void;
+}
+
+/**
+ * Uploads with XMLHttpRequest rather than fetch, because only XHR reports upload progress.
+ * Returns the request so the caller can abort it.
+ */
+export function uploadAudio(req: UploadRequest): { promise: Promise<Transcription>; abort: () => void } {
+  const xhr = new XMLHttpRequest();
+  const promise = new Promise<Transcription>((resolve, reject) => {
+    const form = new FormData();
+    form.append('provider', req.provider);
+    form.append('languageCodes', req.languageCodes.join(','));
+    form.append('speakers', String(req.speakers));
+    if (req.durationMs) form.append('durationMs', String(Math.round(req.durationMs)));
+    form.append('file', req.file, req.file.name);
+    xhr.open('POST', '/api/transcriptions/upload');
+    xhr.responseType = 'json';
+    xhr.upload.onprogress = (e) => e.lengthComputable && req.onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      const body = xhr.response ?? {};
+      if (xhr.status === 201) resolve(body as Transcription);
+      else reject(new ApiError(body.error ?? `Upload failed (${xhr.status})`, xhr.status));
+    };
+    xhr.onerror = () => reject(new ApiError('Cannot reach the server. Check your connection', 0));
+    xhr.onabort = () => reject(new ApiError('Upload cancelled', -1));
+    xhr.send(form);
+  });
+  return { promise, abort: () => xhr.abort() };
+}
 
 export function liveSocketUrl(): string {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';

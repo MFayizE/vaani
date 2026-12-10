@@ -23,6 +23,7 @@ async function main() {
     registry,
     webDist: config.webDist || path.resolve(here, '../../web/dist'),
     live: { maxSessionMs: config.maxSessionMs, startTimeoutMs: config.startTimeoutMs },
+    maxUploadMb: config.maxUploadMb,
   });
 
   server.listen(config.port, () => {

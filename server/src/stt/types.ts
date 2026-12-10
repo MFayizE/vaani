@@ -38,7 +38,27 @@ export interface SttSession {
   close(): void;
 }
 
+export interface FileInput {
+  data: Buffer;
+  mimeType: string;
+  fileName: string;
+  /** Engine-specific codes (already resolved from the registry); empty = auto-detect. */
+  languageCodes: string[];
+  /** Label who is speaking, where the engine supports it. */
+  speakers: boolean;
+  /** Audio length if known (WAV header or the browser's measurement); helps place approximate timings. */
+  durationHintMs?: number | null;
+}
+
+export interface FileResult {
+  text: string;
+  segments: { startMs: number; endMs: number; text: string; speaker?: string | null }[];
+  durationMs: number | null;
+}
+
 export interface SttProvider {
   readonly name: string;
   start(options: SttStartOptions, handlers: SttHandlers): Promise<SttSession>;
+  /** Transcribes a whole audio file. Engines without it are live-only. */
+  transcribeFile?(input: FileInput): Promise<FileResult>;
 }

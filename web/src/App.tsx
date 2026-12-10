@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
-import { History, Mic } from 'lucide-react';
+import { History, Mic, Upload } from 'lucide-react';
 import { api, type AppConfig } from './api';
 import { Dashboard } from './components/Dashboard';
 import { LiveTranscriber } from './components/LiveTranscriber';
 import { TranscriptionDetail } from './components/TranscriptionDetail';
+import { UploadPage } from './components/UploadPage';
 import { engineName, setLanguageNames } from './format';
 
-type Route = { name: 'record' } | { name: 'history' } | { name: 'detail'; id: number };
+type Route = { name: 'record' } | { name: 'upload' } | { name: 'history' } | { name: 'detail'; id: number };
 
 function readRoute(): Route {
   const detail = /^#\/t\/(\d+)$/.exec(location.hash);
   if (detail) return { name: 'detail', id: Number(detail[1]) };
+  if (location.hash === '#/upload') return { name: 'upload' };
   return location.hash === '#/history' ? { name: 'history' } : { name: 'record' };
 }
 
@@ -25,8 +27,9 @@ function useRoute(): Route {
   return route;
 }
 
-const NAV: { section: 'record' | 'history'; href: string; label: string; Icon: typeof Mic }[] = [
+const NAV: { section: 'record' | 'upload' | 'history'; href: string; label: string; Icon: typeof Mic }[] = [
   { section: 'record', href: '#/', label: 'Record', Icon: Mic },
+  { section: 'upload', href: '#/upload', label: 'Upload', Icon: Upload },
   { section: 'history', href: '#/history', label: 'History', Icon: History },
 ];
 
@@ -48,10 +51,11 @@ export function App() {
   }, []);
 
   // A transcription's page belongs to History in the navigation.
-  const section = route.name === 'record' ? 'record' : 'history';
+  const section = route.name === 'detail' ? 'history' : route.name;
 
   useEffect(() => {
-    if (route.name !== 'detail') document.title = route.name === 'history' ? 'History · Vaani' : 'Record · Vaani';
+    const titles = { record: 'Record', upload: 'Upload', history: 'History' } as const;
+    if (route.name !== 'detail') document.title = `${titles[route.name]} · Vaani`;
   }, [route]);
 
   const nav = (
@@ -113,6 +117,7 @@ export function App() {
         <div hidden={route.name !== 'record'}>
           <LiveTranscriber config={config} onSaved={() => setSavedCount((n) => n + 1)} />
         </div>
+        {route.name === 'upload' && <UploadPage config={config} onSaved={() => setSavedCount((n) => n + 1)} />}
         {route.name === 'history' && <Dashboard key={savedCount} />}
         {route.name === 'detail' && <TranscriptionDetail key={route.id} id={route.id} config={config} />}
       </main>

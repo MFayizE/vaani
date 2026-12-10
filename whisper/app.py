@@ -8,13 +8,14 @@ WebSocket /ws protocol:
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import logging
 import os
 from contextlib import asynccontextmanager
 
 import numpy as np
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from faster_whisper import WhisperModel
 
 from segmenter import SAMPLE_RATE, Job, Segmenter
@@ -48,6 +49,45 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Whisper STT sidecar", lifespan=lifespan)
+
+
+MAX_UPLOAD_BYTES = int(os.getenv("WHISPER_MAX_UPLOAD_MB", "25")) * 1024 * 1024
+
+
+@app.post("/transcribe")
+async def transcribe_file(file: UploadFile = File(...), language: str | None = Form(None)) -> dict:
+    """Whole-file transcription. faster-whisper decodes mp3, m4a, ogg, webm and wav through PyAV."""
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "File too large")
+    lang = language or None
+
+    def run() -> tuple[list[dict], object]:
+        assert model is not None
+        segments, info = model.transcribe(
+            io.BytesIO(data),
+            language=lang,
+            task="transcribe",
+            beam_size=5,
+            vad_filter=True,
+            condition_on_previous_text=False,
+            initial_prompt=INITIAL_PROMPT if lang in PROMPT_LANGUAGES else None,
+        )
+        # The generator does the work; materialize it inside the worker thread.
+        return [{"start": round(s.start, 3), "end": round(s.end, 3), "text": s.text.strip()} for s in segments], info
+
+    try:
+        segs, info = await asyncio.to_thread(run)
+    except Exception as exc:  # noqa: BLE001 - decoding errors are the caller's input problem
+        log.exception("file transcription failed")
+        raise HTTPException(422, f"Could not decode or transcribe the audio: {exc}") from exc
+    segs = [s for s in segs if s["text"]]
+    return {
+        "text": " ".join(s["text"] for s in segs).strip(),
+        "segments": segs,
+        "language": info.language,
+        "duration": round(info.duration, 3),
+    }
 
 
 @app.get("/health")

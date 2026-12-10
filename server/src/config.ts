@@ -22,6 +22,8 @@ export const config = {
   maxSessionMs: num(process.env.MAX_SESSION_MS, 9.5 * 60 * 1000),
   /** Give up if the engine has not accepted the session within this time. */
   startTimeoutMs: num(process.env.START_TIMEOUT_MS, 10_000),
+  /** Largest audio file accepted for upload, in MB. */
+  maxUploadMb: num(process.env.MAX_UPLOAD_MB, 25),
   /** Folder with the built React app. Served as static files when present. */
   webDist: process.env.WEB_DIST ?? '',
 };
