@@ -152,6 +152,22 @@ export class TranscriptionRepository {
     });
   }
 
+  /** True when the database answers within timeoutMs. */
+  async ping(timeoutMs: number): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
+      });
+      await Promise.race([this.pool.query('SELECT 1'), timeout]);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async segments(id: number): Promise<Segment[]> {
     const res = await this.pool.query<{ start_ms: number; end_ms: number; text: string; speaker: string | null }>(
       'SELECT start_ms, end_ms, text, speaker FROM segments WHERE transcription_id = $1 ORDER BY idx',

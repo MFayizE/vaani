@@ -17,6 +17,8 @@ async function main() {
 
   const registry = providersFromConfig(config);
   if (config.fakeEngines) console.warn('FAKE_ENGINES=true: a scripted fake engine is enabled. Use only for tests and demos.');
+  if (config.basicAuth && !config.basicAuth.includes(':')) throw new Error('BASIC_AUTH must look like user:password');
+  if (config.allowedHosts.includes('*')) console.warn('ALLOWED_HOSTS=*: any Host header is accepted (no DNS rebinding protection).');
   if (!registry.names().length) {
     console.warn('No STT provider configured. Set GEMINI_API_KEY and/or WHISPER_URL. CRUD still works.');
   }
@@ -27,6 +29,13 @@ async function main() {
     webDist: config.webDist || path.resolve(here, '../../web/dist'),
     live: { maxSessionMs: config.maxSessionMs, startTimeoutMs: config.startTimeoutMs },
     maxUploadMb: config.maxUploadMb,
+    security: {
+      allowedHosts: config.allowedHosts,
+      allowedOrigins: config.allowedOrigins,
+      basicAuth: config.basicAuth,
+      trustProxy: config.trustProxy,
+      rateLimits: config.rateLimits,
+    },
     assistant: config.geminiApiKey
       ? new GeminiAssistant(config.geminiApiKey, config.aiModel)
       : config.fakeEngines

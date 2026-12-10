@@ -46,7 +46,16 @@ const BYTES_PER_SECOND = 16_000 * 2;
 export interface LiveOptions {
   maxSessionMs: number;
   startTimeoutMs: number;
+  /** Close a connection that never starts a recording (idle sockets hold server resources). */
+  idleMs: number;
+  /** Stop and save a recording when no audio arrives for this long (frozen or backgrounded tab). */
+  audioGapMs: number;
+  /** Server ping interval; connections that miss a pong are dropped (and their recording saved). */
+  heartbeatMs: number;
 }
+
+/** Control messages are tiny JSON; anything bigger is not a legitimate client. */
+const MAX_CONTROL_BYTES = 4096;
 
 export interface LiveDeps {
   repo: TranscriptionRepository;
@@ -59,6 +68,8 @@ type State = 'idle' | 'starting' | 'recording' | 'stopping' | 'done';
 export function handleLiveConnection(ws: WebSocket, _req: IncomingMessage, { repo, registry, options }: LiveDeps): void {
   const maxSessionMs = options?.maxSessionMs ?? 9.5 * 60 * 1000;
   const startTimeoutMs = options?.startTimeoutMs ?? 10_000;
+  const idleMs = options?.idleMs ?? 30_000;
+  const audioGapMs = options?.audioGapMs ?? 30_000;
 
   let state: State = 'idle';
   let session: SttSession | null = null;
@@ -67,6 +78,22 @@ export function handleLiveConnection(ws: WebSocket, _req: IncomingMessage, { rep
   let bytes = 0;
   let carry: Buffer | null = null;
   let maxTimer: NodeJS.Timeout | undefined;
+  let gapTimer: NodeJS.Timeout | undefined;
+  const idleTimer = setTimeout(() => {
+    if (state === 'idle') {
+      fail('No recording was started, so the connection was closed.');
+      ws.close(1008, 'idle');
+    }
+  }, idleMs);
+  /** Restarted on every audio frame; fires only when the client goes quiet mid-recording. */
+  const armGapTimer = () => {
+    clearTimeout(gapTimer);
+    gapTimer = setTimeout(() => {
+      if (state !== 'recording') return;
+      send({ type: 'notice', message: `No audio arrived for ${Math.round(audioGapMs / 1000)} seconds, so the recording was stopped.` });
+      void stop(true);
+    }, audioGapMs);
+  };
   const finals: string[] = [];
   const segments: Segment[] = [];
   const audioMs = () => Math.round((bytes / BYTES_PER_SECOND) * 1000);
@@ -102,6 +129,7 @@ export function handleLiveConnection(ws: WebSocket, _req: IncomingMessage, { rep
     }
     const resolved = resolveLanguages(stt.name, codes);
     if (!resolved.ok) return fail(resolved.message);
+    clearTimeout(idleTimer);
     state = 'starting';
     let timer: NodeJS.Timeout | undefined;
     let abandoned = false;
@@ -150,6 +178,7 @@ export function handleLiveConnection(ws: WebSocket, _req: IncomingMessage, { rep
       providerName = stt.name;
       languageCodes = codes;
       state = 'recording';
+      armGapTimer();
       maxTimer = setTimeout(() => {
         const limit =
           maxSessionMs >= 60_000 ? `${Math.round((maxSessionMs / 60_000) * 10) / 10} minutes` : `${Math.round(maxSessionMs / 1000)} seconds`;
@@ -198,6 +227,7 @@ export function handleLiveConnection(ws: WebSocket, _req: IncomingMessage, { rep
     if (state !== 'recording' || !session) return;
     state = 'stopping';
     clearTimeout(maxTimer);
+    clearTimeout(gapTimer);
     const s = session;
     try {
       await s.finish();
@@ -226,12 +256,15 @@ export function handleLiveConnection(ws: WebSocket, _req: IncomingMessage, { rep
       }
       if (!buf.length) return;
       bytes += buf.length;
+      armGapTimer();
       session.sendAudio(buf);
       return;
     }
+    const raw = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
+    if (raw.length > MAX_CONTROL_BYTES) return fail('Control message too large');
     let msg: z.infer<typeof controlSchema>;
     try {
-      msg = controlSchema.parse(JSON.parse(data.toString()));
+      msg = controlSchema.parse(JSON.parse(raw.toString('utf8')));
     } catch {
       return fail('Invalid control message');
     }
@@ -241,6 +274,8 @@ export function handleLiveConnection(ws: WebSocket, _req: IncomingMessage, { rep
 
   ws.on('close', () => {
     clearTimeout(maxTimer);
+    clearTimeout(gapTimer);
+    clearTimeout(idleTimer);
     if (state === 'recording' && session) {
       // Tab closed or network dropped mid-recording: keep what was already transcribed.
       const s = session;

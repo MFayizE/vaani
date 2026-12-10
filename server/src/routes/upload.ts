@@ -45,6 +45,25 @@ export function audioMimeType(fileName: string, reported: string): string | null
   return reported.startsWith('audio/') ? reported : null;
 }
 
+/**
+ * Checks the file's first bytes, not just its name, so a renamed document or executable is never sent to an
+ * engine. Returns the container type or null.
+ */
+export function sniffAudio(data: Buffer): string | null {
+  const ascii = (start: number, end: number) => data.toString('latin1', start, end);
+  if (data.length < 12) return null;
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WAVE') return 'wav';
+  if (ascii(0, 4) === 'FORM' && ['AIFF', 'AIFC'].includes(ascii(8, 12))) return 'aiff';
+  if (ascii(0, 4) === 'fLaC') return 'flac';
+  if (ascii(0, 4) === 'OggS') return 'ogg';
+  if (ascii(4, 8) === 'ftyp') return 'mp4';
+  if (data.readUInt32BE(0) === 0x1a45dfa3) return 'webm';
+  if (ascii(0, 3) === 'ID3') return 'mp3';
+  // MPEG audio frame sync (MP3) or ADTS (AAC): 11 set bits at the start.
+  if (data[0] === 0xff && (data[1] & 0xe0) === 0xe0) return data[1] & 0x06 ? 'mp3' : 'aac';
+  return null;
+}
+
 /** "Team call (final).m4a" -> "Team call (final)"; generic names fall back to the text-based default. */
 export function titleFromFileName(fileName: string): string {
   const base = clean(path.basename(fileName, path.extname(fileName)).replace(/[_\s]+/g, ' '));
@@ -82,6 +101,10 @@ export function uploadRouter(repo: TranscriptionRepository, registry: ProviderRe
       const mimeType = audioMimeType(fileName, file.mimetype);
       if (!mimeType) {
         res.status(415).json({ error: `Unsupported file type. Use one of: ${ACCEPTED_EXTENSIONS.join(', ')}` });
+        return;
+      }
+      if (!sniffAudio(file.buffer)) {
+        res.status(415).json({ error: 'This file does not look like audio. Check that it is a real audio recording.' });
         return;
       }
       const fields = fieldsSchema.parse(req.body);

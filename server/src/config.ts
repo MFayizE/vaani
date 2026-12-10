@@ -5,6 +5,12 @@ function num(value: string | undefined, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+const list = (value: string | undefined): string[] =>
+  (value ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+
 export const config = {
   port: num(process.env.PORT, 8080),
   databaseUrl: process.env.DATABASE_URL ?? 'postgres://vaani:vaani@localhost:5434/vaani',
@@ -32,6 +38,28 @@ export const config = {
   maxUploadMb: num(process.env.MAX_UPLOAD_MB, 25),
   /** Folder with the built React app. Served as static files when present. */
   webDist: process.env.WEB_DIST ?? '',
+  /**
+   * Host names the server answers to (protects against DNS rebinding). Defaults to localhost only; add your
+   * domain when deploying, e.g. ALLOWED_HOSTS=vaani.example.com. "*" disables the check.
+   */
+  allowedHosts: list(process.env.ALLOWED_HOSTS).length ? list(process.env.ALLOWED_HOSTS) : ['localhost', '127.0.0.1', '[::1]', '::1'],
+  /** Other origins allowed to call the API and open the live socket, e.g. https://app.example.com. */
+  allowedOrigins: list(process.env.ALLOWED_ORIGINS),
+  /** "user:password" to require HTTP Basic sign-in (use behind HTTPS). Empty: no sign-in. */
+  basicAuth: process.env.BASIC_AUTH ?? '',
+  /** Set to true behind a reverse proxy so client IPs and HTTPS are read from X-Forwarded-* headers. */
+  trustProxy: process.env.TRUST_PROXY === 'true',
+  /** Per-IP limits per minute; RATE_LIMITS=false turns them off. */
+  rateLimits:
+    process.env.RATE_LIMITS === 'false'
+      ? (false as const)
+      : {
+          uploads: num(process.env.RATE_LIMIT_UPLOADS, 10),
+          ai: num(process.env.RATE_LIMIT_AI, 20),
+          writes: num(process.env.RATE_LIMIT_WRITES, 120),
+          liveSessions: num(process.env.RATE_LIMIT_LIVE, 20),
+          concurrentLive: num(process.env.MAX_LIVE_PER_IP, 3),
+        },
   /** Deterministic fake engine and AI for end-to-end tests and keyless demos. Never use in production. */
   fakeEngines: process.env.FAKE_ENGINES === 'true',
 };

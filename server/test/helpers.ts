@@ -5,6 +5,7 @@ import type { Assistant } from '../src/ai.js';
 import { buildServer } from '../src/app.js';
 import { migrate } from '../src/db.js';
 import type { LiveOptions } from '../src/live.js';
+import type { SecurityOptions } from '../src/security.js';
 import { TranscriptionRepository } from '../src/repository.js';
 import { ProviderRegistry } from '../src/stt/registry.js';
 import type { SttHandlers, SttProvider, SttSession, SttStartOptions } from '../src/stt/types.js';
@@ -69,8 +70,15 @@ export async function startTestServer(
   live?: Partial<LiveOptions>,
   maxUploadMb?: number,
   assistant?: Assistant,
+  security?: Partial<SecurityOptions>,
 ) {
-  const server: Server = buildServer({ repo: new TranscriptionRepository(pool), registry: new ProviderRegistry(providers), live, maxUploadMb, assistant });
+  const server: Server = buildServer({ repo: new TranscriptionRepository(pool), registry: new ProviderRegistry(providers),
+    live,
+    maxUploadMb,
+    assistant,
+    // Most suites hammer the API; rate limits get their own tests.
+    security: { rateLimits: false, ...security },
+  });
   await new Promise<void>((resolve) => server.listen(0, resolve));
   const { port } = server.address() as AddressInfo;
   return {
