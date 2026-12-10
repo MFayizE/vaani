@@ -1,5 +1,5 @@
 # Build from the repo root (see docker-compose.yml) so the sidecar shares whisper/segmenter.py.
-FROM python:3.11-slim
+FROM python:3.13-slim
 
 WORKDIR /app
 # Models live in /models (a volume in docker-compose), owned by the unprivileged user that runs the service.
