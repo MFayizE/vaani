@@ -180,15 +180,19 @@ Measured details are in [TESTING.md](TESTING.md). Two findings shaped the code:
 
 ```bash
 docker compose up -d db
-cd server && npm test                    # 125 unit, API and WebSocket tests against real Postgres
-cd ../e2e && npm ci && npx playwright install chromium
-npx playwright test --project=desktop --project=mobile   # 13 browser tests with a fake mic
+cd server && npm test                    # 144 unit, API, WebSocket and security tests against real Postgres
+cd ../web && npm run build               # the end-to-end servers serve the built UI
+cd ../e2e && npm ci && npx playwright install chromium firefox webkit
+# 56 browser tests: Chrome, Firefox, WebKit, a phone, and a second server with sign-in and tight limits
+npx playwright test --project=desktop --project=firefox --project=webkit --project=mobile --project=security
 cd ../whisper && python -m pytest -q test_segmenter.py   # 7 tests, needs numpy + pytest
 cd ../indic && python -m pytest -q test_ctc.py            # 4 tests for the CTC decoder
 ```
 
-The end-to-end suite starts the real server with the demo engine, so it needs no API keys. GitHub Actions runs all
-of it on every push. Live results with real engines and real speech are in [TESTING.md](TESTING.md).
+The end-to-end suite starts the real server with the demo engine, so it needs no API keys. Besides the user flows it
+runs axe accessibility checks (WCAG 2.1 AA, light and dark, in Chrome and WebKit), fails on any Content-Security-Policy violation, and
+covers offline starts, very long and right-to-left text, keyboard-only use, framing, sign-in and rate limits.
+GitHub Actions runs all of it on every push, plus CodeQL. Live results with real engines and real speech are in [TESTING.md](TESTING.md).
 
 Helpers for working without a microphone:
 
@@ -232,6 +236,11 @@ Server (`server/.env`, see `.env.example`):
 | `MAX_SESSION_MS` | `570000` (9.5 min) | Live recording cap; Gemini sessions end at 10 minutes |
 | `START_TIMEOUT_MS` | `10000` | Give up if an engine does not accept a session |
 | `WHISPER_FINALIZE_TIMEOUT_MS` | `45000` | Wait for Whisper to flush after stop |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Host names the server answers to (DNS rebinding protection); add your domain to deploy |
+| `ALLOWED_ORIGINS` | (empty) | Other origins allowed to call the API and open the live socket |
+| `BASIC_AUTH` | (empty) | `user:password` to require sign-in (use behind HTTPS) |
+| `TRUST_PROXY` | `false` | `true` behind a reverse proxy (client IPs, HTTPS detection, HSTS) |
+| `RATE_LIMITS` | on | `false` turns per-IP limits off; tune with `RATE_LIMIT_UPLOADS` (10/min), `RATE_LIMIT_AI` (20), `RATE_LIMIT_WRITES` (120), `RATE_LIMIT_LIVE` (20), `MAX_LIVE_PER_IP` (3) |
 | `FAKE_ENGINES` | `false` | Scripted demo engine and AI, for tests and demos only |
 
 Whisper sidecar (`docker-compose.yml`): `WHISPER_MODEL` (`base`; `small` and up need a GPU for real time),
@@ -242,18 +251,30 @@ IndicConformer sidecar: `HF_TOKEN` (required for the first download, from the ro
 revision, pinned to the reviewed one), `INDIC_MAX_UTTERANCE_S` (`15`), `INDIC_MAX_UPLOAD_MB` (`25`). The sidecar does not
 run the model repository's Python code; `indic/engine.py` loads the ONNX files itself.
 
+## Security
+
+Vaani has no accounts, so it protects a local instance from other websites you visit and a shared instance from
+strangers. By default it answers only to `localhost` (blocking DNS rebinding), rejects cross-site writes and
+cross-site WebSockets (CSRF and socket hijacking), sends a strict Content-Security-Policy with no inline script,
+refuses framing, checks uploads by content, limits requests per IP, and publishes the database and sidecars on
+`127.0.0.1` only, with every container running as an unprivileged user. `BASIC_AUTH` adds sign-in for shared use.
+Details, the threat model and a deployment checklist are in [SECURITY.md](SECURITY.md).
+
 ## Deploy
 
 The root `Dockerfile` builds one container that serves the UI, the REST API and the WebSocket. Run it on any host
 that supports WebSockets, with a Postgres database (managed Postgres such as Neon works with `DATABASE_SSL=true`) and
-`GEMINI_API_KEY`. Migrations run on boot. The Whisper and IndicConformer sidecars are separate images (`whisper/`,
+`GEMINI_API_KEY`. Migrations run on boot. Before exposing it, follow the checklist in [SECURITY.md](SECURITY.md):
+HTTPS, `ALLOWED_HOSTS`, `BASIC_AUTH`, `TRUST_PROXY=true` and a strong `POSTGRES_PASSWORD`. The Whisper and IndicConformer sidecars are separate images (`whisper/`,
 `indic/`) for a machine with enough CPU and RAM; point `WHISPER_URL` and `INDIC_URL` at them.
 
 ## Limitations
 
-- No accounts: everyone who can reach the server shares one history. Put it behind your own auth for shared use.
+- No accounts: everyone who can sign in shares one history. `BASIC_AUTH` keeps strangers out, but it is one shared login.
 - Gemini's free tier allows only a few file transcriptions per minute; Vaani reports the limit in plain words.
 - For uploads where Gemini's timestamped result is incomplete, sentence times are estimated and speaker labels are lost.
+- Gemini can skip speech after an abrupt jump to another language and voice (seen on stitched test clips, not on
+  natural code-mixed speech). Picking the spoken languages, or using IndicConformer or Whisper, avoids it.
 - Live Gemini sessions last at most 10 minutes; Vaani stops and saves at 9.5.
 - Playback uses the browser's voices, so quality for Indian languages depends on the device.
 - IndicConformer needs a language (no auto-detect), writes no punctuation, and writes English words in the Indian

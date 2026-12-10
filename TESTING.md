@@ -1,15 +1,18 @@
 # Testing
 
-Two rounds, both on Windows 11 (8-core CPU, Docker Desktop), Node 22, Postgres 16: the core live pipeline
-(26 Nov 2026) and the language, upload, export and AI features (10 Dec 2026). "Live" means the real server
+Three rounds, all on Windows 11 (8-core CPU, Docker Desktop), Node 22, Postgres 16: the core live pipeline
+(26 Nov 2026), the language, upload, export and AI features (10 Dec 2026), and security hardening with
+cross-browser and edge-case testing (10 Dec 2026). "Live" means the real server
 talking to the real engines with real speech, not mocks.
 
 ## How to reproduce
 
 ```bash
 docker compose up -d db whisper
-cd server && npm test                                        # 125 tests, real Postgres
-cd ../e2e && npx playwright test --project=desktop --project=mobile   # 13 browser tests, fake mic
+cd server && npm test                                        # real Postgres
+cd ../web && npm run build                                   # the e2e servers serve web/dist
+cd ../e2e && npx playwright install chromium firefox webkit
+npx playwright test --project=desktop --project=firefox --project=webkit --project=mobile --project=security
 cd ../whisper && python -m pytest -q test_segmenter.py       # 7 tests
 cd ../indic && python -m pytest -q test_ctc.py               # 4 tests
 
@@ -32,10 +35,11 @@ npm run stream-wav -- hindi.wav --provider gemini --abort-after 3000 # drop the 
 | `server/test/export.test.ts` | 13 | SRT, WebVTT, Markdown, JSON and text output, untimed fallback, UTF-8 and ASCII file names |
 | `server/test/upload.test.ts` | 9 | Upload with segments and speakers, file-name titles in any script, type and size limits, live-only engines, unsupported languages, engine errors (502) and silence (422) |
 | `server/test/languages.test.ts` | 9 | 23 languages, every Indian language has an engine path, code mapping, auto-detect rules, mixed-language rules |
-| `server/test/gemini-file.test.ts` | 5 | Gemini file path with `fetch` mocked: complete timings, truncated timings, one request rate limited, both failing, request shape |
+| `server/test/security.test.ts` | 18 | Host allowlist (421), cross-site writes and WebSockets (403), Basic sign-in on HTTP and WebSocket with health left open, rate limits with `Retry-After`, security headers and CSP, HSTS and `wss:` behind a proxy, uploads checked by content (415), health 503 when the database is down, idle sockets, audio gaps, oversized control messages and frames |
+| `server/test/gemini-file.test.ts` | 6 | Gemini file path with `fetch` mocked: complete timings, truncated timings, one request rate limited, both failing, request shape, every language sent for auto-detect |
 | `server/test/unit.test.ts` | 6 | Default titles, provider registry, IndicConformer registered through the shared sidecar provider |
 | `server/test/openapi.test.ts` | 2 | The OpenAPI file is served and every documented route exists |
-| `e2e/tests/*.spec.ts` (Playwright) | 13 | Real Chrome with a fake microphone: recording with live text, Space shortcut, blocked mic, SRT download, file upload, file validation, history create, search, edit and delete, markup safety, AI summary and translation tabs, phone navigation and 44 px targets, manifest and icons, skip link |
+| `e2e/tests/*.spec.ts` (Playwright) | 56 | Chrome and Firefox with fake microphones, WebKit (everything but recording), a phone, and a second server with sign-in and tight limits: recording with live text, Space shortcut, blocked mic, SRT download, file upload, file validation, history create, search, edit and delete, markup safety, AI summary and translation tabs, phone navigation and 44 px targets, manifest and icons, skip link, axe WCAG 2.1 AA scans in light and dark (Chrome and WebKit; Playwright's Firefox build crashes under axe about one scan in ten), zero CSP violations, framing blocked, offline start and recovery, 49,000-character text and unbroken words, right-to-left layout, keyboard-only use, unknown ids and routes, sign-in prompt and refusal, recording over the signed-in WebSocket, upload rate limit message, second live recording refused |
 | `indic/test_ctc.py` | 4 | CTC decoding: repeats, blanks, word pieces, word timings |
 | `whisper/test_segmenter.py` | 7 | Silence, partial and final timing, forced finalization, flush, short blips, odd byte counts, stream positions |
 
@@ -172,6 +176,53 @@ Memory about 3 GB; first start downloads about 2.5 GB (2.5 minutes here), later 
 | Upload without a language | Rejected: "IndicConformer cannot detect the language. Pick one." |
 | Picker | Santali selects IndicConformer and marks the others "(no Santali)"; with Auto-detect, IndicConformer shows "(needs a language)" |
 
+## Security and edge cases (10 Dec 2026)
+
+Audit first, then fixes, then checks against the real server, the Docker images and three browsers. `npm audit` found
+no vulnerable npm packages; `pip-audit` flagged only `pip` and `setuptools` in the Python base image, now upgraded at
+build time.
+
+| Check | Result |
+| --- | --- |
+| Request with `Host: evil.example` (DNS rebinding) | 421, on the dev server and in the Docker image |
+| `POST` with `Origin: https://evil.example` (CSRF), cross-site WebSocket | 403 |
+| Response headers | CSP without inline script, `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, microphone for this origin only, COOP/CORP same-origin; `Cache-Control: no-store` on the API |
+| App page under its CSP in Chrome, Firefox and WebKit | No violations reported on any page |
+| App framed by another page | Blocked in all three browsers |
+| `BASIC_AUTH` set | 401 with a sign-in prompt; wrong password refused; health stays open; live recording works over the signed-in WebSocket |
+| Third upload in a minute with a limit of 2 | "Too many uploads. Try again in N s." in the UI |
+| Second live recording from the same IP with a limit of 1 | "Too many recordings open at once. Stop another recording first." |
+| 2 MB WebSocket frame | Socket closed with 1009; server keeps running (it crashed before the fix) |
+| Text file renamed to `.wav` | 415, "This file does not look like audio" |
+| Database unreachable (server test with a dead connection pool) | `/api/health` answers 503 `database: unreachable` |
+| Docker images | App runs as `node`, sidecars as `app` (uid 10001); database and sidecars published on 127.0.0.1 only; all three health checks report healthy |
+| Live uploads, Hindi clip, hardened containers | Whisper, IndicConformer and Gemini all 201 with the right text |
+| Live streaming, Hindi clip | Whisper, IndicConformer and Gemini all save the full sentence |
+| 18 MB WAV (48 kHz stereo, 98 s), Gemini Files API | 201 in 12 s, 15 timed segments across the full 98 s |
+| Axe, every page and two open states, light and dark, Chrome and WebKit | No serious or critical problems after the contrast fix |
+
+Gemini on stitched clips: a 98 s file made of seven clips in five languages and several voices, with half-second gaps,
+exposed a model limit. With no language codes the file model returned only the first English sentence (31 output
+tokens). Sending every supported language fixed the 16 kHz version (1,289 characters, 37 segments), so "Auto-detect"
+now does that. The same audio at 48 kHz, a 40 s cut of it, and Gemini Live still sometimes stop after the first
+language switch, and the timestamped request kept only the English sentences. Natural code-mixed speech (the Hinglish
+clips) was complete every time. Picking the spoken languages, or using IndicConformer or Whisper, avoids it.
+
+### Bugs found by this round and fixed
+
+1. A WebSocket frame over 1 MB crashed the whole server (an unhandled socket `error` event). One request could take
+   the app down.
+2. No security headers, no Host check, and no cross-site checks: any website open in the same browser could read and
+   change a local instance's transcripts (DNS rebinding, CSRF, cross-site WebSocket).
+3. No rate limits or idle timeouts: one client could open sockets that never start, or hold a recording open with no
+   audio.
+4. Any file with an audio extension was sent to the engines; content is now checked.
+5. The health check said "ok" with the database down.
+6. The sidecars ran as root, and the database (with its default password) and both sidecars listened on every
+   network interface.
+7. Small grey text on the sidebar had 4.3:1 contrast, under the WCAG AA minimum of 4.5:1.
+8. Gemini uploads on "Auto-detect" stopped after the first language on mixed recordings (see above).
+
 ## Bugs found by the first round and fixed
 
 1. Search treated `%` and `_` as wildcards (`%` matched every row).
@@ -197,6 +248,9 @@ Memory about 3 GB; first start downloads about 2.5 GB (2.5 minutes here), later 
 - Real phones (Safari on iOS, Chrome on Android); only browser emulation at phone sizes.
 - A hosted deployment of Vaani (TLS, proxy timeouts).
 - A full 9.5-minute session at real-time pace (the cap was tested at 4 s).
-- Uploads over 14 MB, which go through Gemini's Files API.
+- Real Safari: WebKit ran in Playwright's Windows build, which cannot decode audio, so the file length shown before
+  an upload was not checked there.
+- A deployment behind a real reverse proxy with HTTPS (`TRUST_PROXY`, HSTS and `wss:` were tested with forwarded
+  headers only).
 - Whisper or IndicConformer on a GPU.
 - IndicConformer on Bodo, Dogri, Kashmiri, Konkani, Manipuri and Santali speech (no test audio for them).
