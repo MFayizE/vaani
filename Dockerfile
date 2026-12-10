@@ -26,4 +26,6 @@ COPY --from=server /app/server/dist ./dist
 COPY --from=web /app/web/dist /app/web/dist
 USER node
 EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 CMD ["node", "dist/index.js"]

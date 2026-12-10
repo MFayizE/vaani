@@ -5,10 +5,11 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: vaani
-      POSTGRES_PASSWORD: vaani
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vaani}
       POSTGRES_DB: vaani
+    # Published on this machine only: the database is not reachable from the local network.
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -22,9 +23,9 @@ services:
       WHISPER_MODEL: ${WHISPER_MODEL:-base}
       WHISPER_INITIAL_PROMPT: ${WHISPER_INITIAL_PROMPT:-}
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
     volumes:
-      - whisper-models:/root/.cache/huggingface
+      - whisper-models:/models
 
   # IndicConformer: all 22 scheduled Indian languages, self-hosted. Opt in with --profile indic (about 2.5 GB
   # of model files on first start). The model is gated: put HF_TOKEN=... in a .env file next to this one.
@@ -36,9 +37,9 @@ services:
     environment:
       HF_TOKEN: ${HF_TOKEN:-}
     ports:
-      - "8002:8002"
+      - "127.0.0.1:8002:8002"
     volumes:
-      - indic-models:/root/.cache/huggingface
+      - indic-models:/models
 
   app:
     build: .
@@ -47,13 +48,17 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://vaani:vaani@db:5432/vaani
+      DATABASE_URL: postgres://vaani:${POSTGRES_PASSWORD:-vaani}@db:5432/vaani
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       WHISPER_URL: ws://whisper:8001/ws
       INDIC_URL: ${INDIC_URL:-}
+      # Add your domain when serving it beyond this machine, e.g. ALLOWED_HOSTS=vaani.example.com
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      BASIC_AUTH: ${BASIC_AUTH:-}
       PORT: 8080
+    # Change to "8080:8080" to reach it from other devices (then set ALLOWED_HOSTS and BASIC_AUTH).
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
 
 volumes:
   pgdata:
