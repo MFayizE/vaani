@@ -20,6 +20,8 @@ const STATUS_LABEL: Record<Status, string> = {
 interface Props {
   config: AppConfig | null;
   onSaved: (t: Transcription) => void;
+  /** The Record page is on screen (it stays mounted while hidden so a recording survives navigation). */
+  active: boolean;
 }
 
 function micErrorMessage(err: unknown): string {
@@ -29,7 +31,14 @@ function micErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Could not start the microphone.';
 }
 
-export function LiveTranscriber({ config, onSaved }: Props) {
+/** Space should not toggle recording while the user is typing or has a control focused. */
+function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(el.tagName);
+}
+
+export function LiveTranscriber({ config, onSaved, active }: Props) {
   const [status, setStatus] = useState<Status>('idle');
   const settings = useSpeechSettings(config);
   const [finals, setFinals] = useState<string[]>([]);
@@ -220,6 +229,23 @@ export function LiveTranscriber({ config, onSaved }: Props) {
     }
   }
 
+  // Space starts and stops recording on the Record page. Refs keep the handler current without re-binding.
+  const toggleRef = useRef<() => void>(() => {});
+  toggleRef.current = () => {
+    if (status === 'recording') void stop();
+    else if (status === 'idle' && config?.providers.length && !settings.engineProblem(settings.provider)) void start();
+  };
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target)) return;
+      e.preventDefault();
+      toggleRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active]);
+
   const transcript = finals.join(' ');
   const busy = status !== 'idle';
   const noEngines = config !== null && config.providers.length === 0;
@@ -293,6 +319,9 @@ export function LiveTranscriber({ config, onSaved }: Props) {
               </span>
             </button>
             <LevelMeter ref={meterRef} active={status === 'recording'} />
+            <span className="kbd-hint" aria-hidden>
+              <kbd>Space</kbd>
+            </span>
           </div>
         </section>
 

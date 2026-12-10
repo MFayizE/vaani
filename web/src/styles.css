@@ -805,6 +805,29 @@ textarea:focus-visible {
   }
 }
 
+/* Keyboard hint next to the record button, only where a keyboard is likely. */
+.kbd-hint {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kbd-hint {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+}
+
+kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--hairline-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
 .meter {
   flex: 1;
   min-width: 0;

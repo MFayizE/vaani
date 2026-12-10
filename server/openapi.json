@@ -1,0 +1,261 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Vaani API",
+    "version": "1.0.0",
+    "description": "Speech to text for English and India's 22 languages: live transcription over WebSocket, file uploads, history, export, AI summaries and translations. Live audio uses the WebSocket /ws/transcribe (see server/src/live.ts for the message protocol).",
+    "license": { "name": "MIT" }
+  },
+  "paths": {
+    "/api/health": {
+      "get": { "summary": "Liveness", "responses": { "200": { "description": "OK", "content": { "application/json": { "example": { "ok": true } } } } } }
+    },
+    "/api/config": {
+      "get": {
+        "summary": "Configured engines, languages, upload limits and AI availability",
+        "responses": { "200": { "description": "Configuration", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Config" } } } } }
+      }
+    },
+    "/api/transcriptions": {
+      "get": {
+        "summary": "List transcriptions, newest first",
+        "parameters": [
+          { "name": "q", "in": "query", "description": "Search title and text (case-insensitive, % and _ are literal)", "schema": { "type": "string", "maxLength": 200 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of transcriptions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": { "type": "array", "items": { "$ref": "#/components/schemas/Transcription" } },
+                    "total": { "type": "integer" },
+                    "limit": { "type": "integer" },
+                    "offset": { "type": "integer" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" }
+        }
+      },
+      "post": {
+        "summary": "Create a typed transcription",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                  "text": { "type": "string", "minLength": 1, "maxLength": 50000 },
+                  "title": { "type": "string", "maxLength": 200 },
+                  "language": { "type": ["string", "null"] },
+                  "provider": { "type": "string" },
+                  "durationMs": { "type": ["integer", "null"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transcription" } } } },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "413": { "description": "Body larger than 256 KB" }
+        }
+      }
+    },
+    "/api/transcriptions/upload": {
+      "post": {
+        "summary": "Transcribe an audio file",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": { "type": "string", "format": "binary", "description": "mp3, wav, m4a, aac, ogg, oga, opus, flac, webm or aiff, up to MAX_UPLOAD_MB" },
+                  "provider": { "type": "string", "description": "Engine id; defaults to the server's default" },
+                  "languageCodes": { "type": "string", "description": "Comma-separated registry codes; empty = auto-detect", "example": "hi-IN,en-IN" },
+                  "speakers": { "type": "string", "enum": ["true", "false"], "description": "Label speakers where the engine supports it" },
+                  "durationMs": { "type": "integer", "description": "Length measured by the client, used when the server cannot read it" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Transcribed and saved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transcription" } } } },
+          "400": { "description": "Missing file, unknown engine, live-only engine or unsupported language" },
+          "413": { "description": "File too large" },
+          "415": { "description": "Not an audio file type" },
+          "422": { "description": "No speech found" },
+          "502": { "description": "Engine failed (message says why, e.g. rate limited)" }
+        }
+      }
+    },
+    "/api/transcriptions/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "get": {
+        "summary": "One transcription with segments and translations",
+        "responses": {
+          "200": { "description": "Found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TranscriptionDetail" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "summary": "Update title, text or language (editing the text drops segments, translations and the summary)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "minProperties": 1,
+                "properties": { "title": { "type": "string" }, "text": { "type": "string" }, "language": { "type": ["string", "null"] } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transcription" } } } },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "put": { "summary": "Same as PATCH", "responses": { "200": { "description": "Updated" } } },
+      "delete": { "summary": "Delete (segments and translations go with it)", "responses": { "204": { "description": "Deleted" }, "404": { "$ref": "#/components/responses/NotFound" } } }
+    },
+    "/api/transcriptions/{id}/export": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "get": {
+        "summary": "Download as a file",
+        "parameters": [
+          { "name": "format", "in": "query", "schema": { "type": "string", "enum": ["txt", "md", "json", "srt", "vtt"], "default": "txt" } },
+          { "name": "lang", "in": "query", "description": "Export a stored translation instead of the original", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Attachment with a UTF-8 file name" }, "400": { "$ref": "#/components/responses/ValidationError" }, "404": { "$ref": "#/components/responses/NotFound" } }
+      }
+    },
+    "/api/transcriptions/{id}/summary": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "post": {
+        "summary": "Generate a summary, action items and (for automatic titles) a title",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "language": { "type": "string", "default": "en-IN" } } } } } },
+        "responses": {
+          "200": { "description": "Updated transcription", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transcription" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "502": { "description": "AI request failed" },
+          "503": { "description": "AI not configured" }
+        }
+      }
+    },
+    "/api/transcriptions/{id}/translations": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "post": {
+        "summary": "Translate (segment by segment, keeping timings)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["language"], "properties": { "language": { "type": "string" } } } } } },
+        "responses": {
+          "201": { "description": "Stored translation", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Translation" } } } },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "502": { "description": "AI request failed" },
+          "503": { "description": "AI not configured" }
+        }
+      }
+    },
+    "/api/transcriptions/{id}/translations/{language}": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }, { "name": "language", "in": "path", "required": true, "schema": { "type": "string" } }],
+      "delete": { "summary": "Remove a translation", "responses": { "204": { "description": "Removed" }, "404": { "description": "No such translation" } } }
+    }
+  },
+  "components": {
+    "parameters": {
+      "Id": { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+    },
+    "responses": {
+      "NotFound": { "description": "Not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "ValidationError": { "description": "Invalid input", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": { "type": "string" },
+          "issues": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string" }, "message": { "type": "string" } } } }
+        }
+      },
+      "Transcription": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "title": { "type": "string" },
+          "text": { "type": "string" },
+          "language": { "type": ["string", "null"], "description": "\"auto\" or registry codes, e.g. \"hi-IN,en-IN\"" },
+          "provider": { "type": "string", "description": "gemini | whisper | indic | manual" },
+          "durationMs": { "type": ["integer", "null"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "summary": { "type": ["string", "null"] },
+          "actionItems": { "type": ["array", "null"], "items": { "type": "string" } },
+          "summaryLanguage": { "type": ["string", "null"] }
+        }
+      },
+      "Segment": {
+        "type": "object",
+        "properties": {
+          "startMs": { "type": "integer" },
+          "endMs": { "type": "integer" },
+          "text": { "type": "string" },
+          "speaker": { "type": ["string", "null"] }
+        }
+      },
+      "Translation": {
+        "type": "object",
+        "properties": {
+          "language": { "type": "string" },
+          "text": { "type": "string" },
+          "segments": { "type": "array", "items": { "type": "string" }, "description": "Same order and count as the transcription's segments" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "TranscriptionDetail": {
+        "allOf": [
+          { "$ref": "#/components/schemas/Transcription" },
+          {
+            "type": "object",
+            "properties": {
+              "segments": { "type": "array", "items": { "$ref": "#/components/schemas/Segment" } },
+              "translations": { "type": "array", "items": { "$ref": "#/components/schemas/Translation" } }
+            }
+          }
+        ]
+      },
+      "Config": {
+        "type": "object",
+        "properties": {
+          "providers": { "type": "array", "items": { "type": "string" } },
+          "defaultProvider": { "type": ["string", "null"] },
+          "engines": { "type": "object", "additionalProperties": { "type": "object" } },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "code": { "type": "string" }, "name": { "type": "string" }, "native": { "type": "string" }, "engines": { "type": "array", "items": { "type": "string" } } }
+            }
+          },
+          "upload": { "type": "object", "properties": { "maxMb": { "type": "integer" }, "extensions": { "type": "array", "items": { "type": "string" } } } },
+          "ai": { "type": "object", "properties": { "enabled": { "type": "boolean" }, "model": { "type": ["string", "null"] } } }
+        }
+      }
+    }
+  }
+}

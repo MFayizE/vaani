@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GeminiAssistant } from './ai.js';
+import { FakeAssistant } from './stt/fake.js';
 import { buildServer } from './app.js';
 import { config } from './config.js';
 import { createPool, migrate } from './db.js';
@@ -15,6 +16,7 @@ async function main() {
   if (applied.length) console.log(`Applied migrations: ${applied.join(', ')}`);
 
   const registry = providersFromConfig(config);
+  if (config.fakeEngines) console.warn('FAKE_ENGINES=true: a scripted fake engine is enabled. Use only for tests and demos.');
   if (!registry.names().length) {
     console.warn('No STT provider configured. Set GEMINI_API_KEY and/or WHISPER_URL. CRUD still works.');
   }
@@ -25,7 +27,11 @@ async function main() {
     webDist: config.webDist || path.resolve(here, '../../web/dist'),
     live: { maxSessionMs: config.maxSessionMs, startTimeoutMs: config.startTimeoutMs },
     maxUploadMb: config.maxUploadMb,
-    assistant: config.geminiApiKey ? new GeminiAssistant(config.geminiApiKey, config.aiModel) : undefined,
+    assistant: config.geminiApiKey
+      ? new GeminiAssistant(config.geminiApiKey, config.aiModel)
+      : config.fakeEngines
+        ? new FakeAssistant()
+        : undefined,
   });
 
   server.listen(config.port, () => {

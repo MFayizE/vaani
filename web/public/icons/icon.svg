@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Vaani mark: a recording dot on warm graphite, with a short level trace. -->
+  <rect width="512" height="512" rx="112" fill="#1a1917"/>
+  <circle cx="200" cy="256" r="72" fill="#e5484d"/>
+  <g fill="#ecebe8">
+    <rect x="312" y="216" width="20" height="80" rx="10"/>
+    <rect x="352" y="176" width="20" height="160" rx="10"/>
+    <rect x="392" y="226" width="20" height="60" rx="10"/>
+  </g>
+</svg>

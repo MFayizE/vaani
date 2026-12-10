@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { createServer, type Server } from 'node:http';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { ZodError } from 'zod';
 import type { Assistant } from './ai.js';
@@ -12,6 +13,8 @@ import { aiRouter } from './routes/ai.js';
 import { transcriptionsRouter } from './routes/transcriptions.js';
 import { ACCEPTED_EXTENSIONS, uploadRouter } from './routes/upload.js';
 import type { ProviderRegistry } from './stt/registry.js';
+
+const openApiPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../openapi.json');
 
 export interface AppDeps {
   repo: TranscriptionRepository;
@@ -36,20 +39,27 @@ export function buildServer({ repo, registry, webDist, live, maxUploadMb = 25, a
     res.json({
       providers,
       defaultProvider: registry.defaultName(),
-      engines: Object.fromEntries(
-        providers
+      engines: Object.fromEntries([
+        ...providers
           .filter(isEngineId)
           .map((p) => [p, { label: engineLabel(p), ...ENGINE_CAPS[p], files: !!registry.get(p)?.transcribeFile, speakers: p === 'gemini' }]),
-      ),
+        // Test/demo engine (FAKE_ENGINES=true): accepts every language.
+        ...(providers.includes('fake') ? [['fake', { label: 'Demo engine', autoDetect: true, multiLanguage: true, files: true, speakers: false }]] : []),
+      ]),
       upload: { maxMb: maxUploadMb, extensions: ACCEPTED_EXTENSIONS },
       ai: { enabled: !!assistant, model: assistant?.model ?? null },
       languages: LANGUAGES.map(({ code, name, native, engines }) => ({
         code,
         name,
         native,
-        engines: Object.keys(engines).filter((e) => providers.includes(e)),
+        engines: [...Object.keys(engines).filter((e) => providers.includes(e)), ...(providers.includes('fake') ? ['fake'] : [])],
       })),
     });
+  });
+
+  // Machine-readable API description (OpenAPI 3.1).
+  app.get('/api/openapi.json', (_req, res) => {
+    res.sendFile(openApiPath);
   });
 
   app.use('/api/transcriptions', uploadRouter(repo, registry, maxUploadMb));

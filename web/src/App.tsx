@@ -115,7 +115,7 @@ export function App() {
         )}
         {/* Record stays mounted so a recording in progress survives switching pages. */}
         <div hidden={route.name !== 'record'}>
-          <LiveTranscriber config={config} onSaved={() => setSavedCount((n) => n + 1)} />
+          <LiveTranscriber config={config} active={route.name === 'record'} onSaved={() => setSavedCount((n) => n + 1)} />
         </div>
         {route.name === 'upload' && <UploadPage config={config} onSaved={() => setSavedCount((n) => n + 1)} />}
         {route.name === 'history' && <Dashboard key={savedCount} />}

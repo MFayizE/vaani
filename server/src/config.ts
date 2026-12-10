@@ -30,6 +30,8 @@ export const config = {
   maxUploadMb: num(process.env.MAX_UPLOAD_MB, 25),
   /** Folder with the built React app. Served as static files when present. */
   webDist: process.env.WEB_DIST ?? '',
+  /** Deterministic fake engine and AI for end-to-end tests and keyless demos. Never use in production. */
+  fakeEngines: process.env.FAKE_ENGINES === 'true',
 };
 
 export type AppConfig = typeof config;

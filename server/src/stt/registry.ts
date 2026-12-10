@@ -1,6 +1,7 @@
 import type { AppConfig } from '../config.js';
 import { GeminiLiveProvider } from './gemini.js';
 import type { SttProvider } from './types.js';
+import { FakeProvider } from './fake.js';
 import { WhisperProvider } from './whisper.js';
 
 export class ProviderRegistry {
@@ -35,5 +36,6 @@ export function providersFromConfig(config: AppConfig): ProviderRegistry {
     list.push(new GeminiLiveProvider(config.geminiApiKey, config.geminiModel, config.finalizeTimeoutMs, config.geminiFileModel));
   }
   if (config.whisperUrl) list.push(new WhisperProvider(config.whisperUrl, config.whisperFinalizeTimeoutMs));
+  if (config.fakeEngines) list.push(new FakeProvider());
   return new ProviderRegistry(list, config.defaultProvider);
 }

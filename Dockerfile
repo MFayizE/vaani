@@ -21,6 +21,7 @@ WORKDIR /app/server
 COPY server/package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY server/migrations ./migrations
+COPY server/openapi.json ./openapi.json
 COPY --from=server /app/server/dist ./dist
 COPY --from=web /app/web/dist /app/web/dist
 USER node

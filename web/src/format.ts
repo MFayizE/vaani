@@ -40,6 +40,7 @@ const ENGINE_NAMES: Record<string, string> = {
   gemini: 'Gemini Live',
   whisper: 'Whisper',
   indic: 'IndicConformer',
+  fake: 'Demo engine',
   manual: 'Typed',
 };
 
