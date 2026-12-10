@@ -19,6 +19,19 @@ test.describe('edge cases', () => {
     await expect(page.getByText(/Saved to history as #\d+/)).toBeVisible();
   });
 
+  test('a browser that cannot start audio gets a clear message instead of hanging', async ({ page }) => {
+    // Simulates Firefox with no sound device: the audio context stays suspended and resume() never settles.
+    await page.addInitScript(() => {
+      Object.defineProperty(AudioContext.prototype, 'state', { get: () => 'suspended' });
+      AudioContext.prototype.resume = () => new Promise<void>(() => {});
+    });
+    await page.goto('/#/');
+    await page.getByRole('combobox', { name: 'Engine' }).selectOption('fake');
+    await page.getByRole('button', { name: 'Start recording' }).click();
+    await expect(page.getByRole('alert')).toContainText('could not start audio', { timeout: 10_000 });
+    await expect(page.getByRole('button', { name: 'Start recording' })).toBeEnabled();
+  });
+
   test('very long text and unbroken words never overflow the layout', async ({ page, request }) => {
     const word = 'x'.repeat(400);
     const long = `${'Lorem ipsum dolor sit amet. '.repeat(1700)}${word}`.slice(0, 49_000);

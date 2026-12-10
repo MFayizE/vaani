@@ -39,7 +39,7 @@ npm run stream-wav -- hindi.wav --provider gemini --abort-after 3000 # drop the 
 | `server/test/gemini-file.test.ts` | 6 | Gemini file path with `fetch` mocked: complete timings, truncated timings, one request rate limited, both failing, request shape, every language sent for auto-detect |
 | `server/test/unit.test.ts` | 6 | Default titles, provider registry, IndicConformer registered through the shared sidecar provider |
 | `server/test/openapi.test.ts` | 2 | The OpenAPI file is served and every documented route exists |
-| `e2e/tests/*.spec.ts` (Playwright) | 56 | Chrome and Firefox with fake microphones, WebKit (everything but recording), a phone, and a second server with sign-in and tight limits: recording with live text, Space shortcut, blocked mic, SRT download, file upload, file validation, history create, search, edit and delete, markup safety, AI summary and translation tabs, phone navigation and 44 px targets, manifest and icons, skip link, axe WCAG 2.1 AA scans in light and dark (Chrome and WebKit; Playwright's Firefox build crashes under axe about one scan in ten), zero CSP violations, framing blocked, offline start and recovery, 49,000-character text and unbroken words, right-to-left layout, keyboard-only use, unknown ids and routes, sign-in prompt and refusal, recording over the signed-in WebSocket, upload rate limit message, second live recording refused |
+| `e2e/tests/*.spec.ts` (Playwright) | 58 | Chrome and Firefox with fake microphones, WebKit (everything but recording), a phone, and a second server with sign-in and tight limits: recording with live text, Space shortcut, blocked mic, SRT download, file upload, file validation, history create, search, edit and delete, markup safety, AI summary and translation tabs, phone navigation and 44 px targets, manifest and icons, skip link, axe WCAG 2.1 AA scans in light and dark (Chrome and WebKit; Playwright's Firefox build crashes under axe about one scan in ten), zero CSP violations, framing blocked, offline start and recovery, audio that cannot start, 49,000-character text and unbroken words, right-to-left layout, keyboard-only use, unknown ids and routes, sign-in prompt and refusal, recording over the signed-in WebSocket, upload rate limit message, second live recording refused |
 | `indic/test_ctc.py` | 4 | CTC decoding: repeats, blanks, word pieces, word timings |
 | `whisper/test_segmenter.py` | 7 | Silence, partial and final timing, forced finalization, flush, short blips, odd byte counts, stream positions |
 
@@ -222,6 +222,14 @@ clips) was complete every time. Picking the spoken languages, or using IndicConf
    network interface.
 7. Small grey text on the sidebar had 4.3:1 contrast, under the WCAG AA minimum of 4.5:1.
 8. Gemini uploads on "Auto-detect" stopped after the first language on mixed recordings (see above).
+9. When the browser could not start audio, recording sat on "Connecting" forever with no message. Firefox without a
+   sound output device never finishes starting its audio engine (found on CI's headless Linux runner). Vaani now
+   gives up after 5 s and says to check the sound device. CI runs PulseAudio so Firefox can record there.
+10. A dependency update would have broken Whisper file uploads. Dependabot proposed Python 3.13 for the Whisper image;
+    pip then installs PyAV 19, which removed an argument faster-whisper 1.2.1 (the latest) still passes, so every
+    upload failed with `open() got an unexpected keyword argument 'metadata_errors'`. All of CI passed, because it
+    never built the images. PyAV is now pinned to 18 for Whisper, and a CI job builds the three images and checks
+    that each one decodes the common upload formats, runs as a non-root user, and starts.
 
 ## Bugs found by the first round and fixed
 

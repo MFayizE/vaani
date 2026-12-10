@@ -2,6 +2,18 @@ export interface MicRecorder {
   stop(): Promise<void>;
 }
 
+const AUDIO_START_TIMEOUT_MS = 5000;
+const AUDIO_START_FAILED =
+  'The browser could not start audio. Check that a sound device is enabled in your system settings, then try again.';
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Starts the mic and calls onChunk with 16 kHz PCM16 chunks (~100 ms each).
  * onEnded fires if the mic goes away on its own (unplugged, permission revoked, OS took it).
@@ -23,12 +35,14 @@ export async function startMic(
   const ctx = new AudioContext();
   let stopped = false;
   try {
-    // Safari and some mobile browsers create the context suspended until resumed.
-    if (ctx.state === 'suspended') await ctx.resume();
+    // Safari and some mobile browsers create the context suspended until resumed. Without a working sound
+    // output (Firefox with no audio device, for example) resume() never settles, so do not wait forever.
+    if (ctx.state === 'suspended') await withTimeout(ctx.resume(), AUDIO_START_TIMEOUT_MS, AUDIO_START_FAILED);
     await ctx.audioWorklet.addModule('/pcm-worklet.js');
   } catch (err) {
     stream.getTracks().forEach((t) => t.stop());
-    await ctx.close().catch(() => {});
+    // Not awaited: on a broken audio stack close() can hang just like resume().
+    void ctx.close().catch(() => {});
     throw err;
   }
   const source = ctx.createMediaStreamSource(stream);
