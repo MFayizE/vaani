@@ -4,6 +4,11 @@ import { createEntry, uploadEntry } from './helpers.js';
 
 /** Runs axe (WCAG 2.1 A and AA rules) and fails on serious or critical problems, listing them. */
 async function audit(page: Page, label: string) {
+  // Let finite CSS transitions finish first: axe reads colors as they are, and a button fading in from its
+  // disabled look would be measured mid-fade (seen in headless WebKit on Linux).
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
+  );
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   const blocking = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
   const report = blocking.map((v) => `${v.id} (${v.impact}): ${v.help} -> ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`);

@@ -18,12 +18,20 @@ updates:
   - package-ecosystem: pip
     directory: /whisper
     schedule: { interval: weekly }
+    ignore:
+      # faster-whisper 1.2.1 breaks on PyAV 19 (see whisper/requirements.txt).
+      - dependency-name: av
+        versions: ['>=19']
   - package-ecosystem: pip
     directory: /indic
     schedule: { interval: weekly }
   - package-ecosystem: docker
     directory: /
     schedule: { interval: monthly }
+    ignore:
+      # Node majors move by hand, together with CI's node-version, and only to even-numbered (LTS) releases.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
   - package-ecosystem: docker
     directory: /whisper
     schedule: { interval: monthly }

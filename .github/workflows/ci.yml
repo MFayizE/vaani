@@ -78,6 +78,13 @@ jobs:
         working-directory: web
       - run: npm ci && npx playwright install --with-deps chromium firefox webkit
         working-directory: e2e
+      # Firefox only runs an AudioContext with a sound output; the runner has none, so start PulseAudio,
+      # which falls back to a silent null sink.
+      - name: Start a virtual sound server
+        run: |
+          sudo apt-get install -y --no-install-recommends pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl info | grep -E 'Server Name|Default Sink'
       # Runs the real server with the scripted demo engine (FAKE_ENGINES), so no API keys are needed, plus a
       # second server with sign-in and tight limits. Chrome, Firefox, WebKit and a phone viewport.
       - run: npx playwright test --project=desktop --project=firefox --project=webkit --project=mobile --project=security
@@ -115,3 +122,52 @@ jobs:
       # The CTC decoder is pure Python; the model itself is not downloaded in CI.
       - run: pip install pytest
       - run: python -m pytest -q test_ctc.py
+
+  images:
+    # Builds the three images as shipped and checks they work. Dependency bumps can pass every test above
+    # and still break an image: a Python base the pinned wheels do not support, or a library API the
+    # service code still calls being removed.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: vaani
+          POSTGRES_PASSWORD: vaani
+          POSTGRES_DB: vaani
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vaani" --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build images
+        run: |
+          docker build -t vaani-app .
+          docker build -t vaani-whisper whisper
+          docker build -t vaani-indic -f indic/Dockerfile .
+      - name: Sidecar unit tests on the image's own Python and packages
+        run: |
+          docker run --rm --user root -v "$PWD/whisper:/src:ro" -w /src vaani-whisper \
+            sh -c "pip install -q pytest && python -B -m pytest -q -p no:cacheprovider test_segmenter.py"
+          docker run --rm --user root -v "$PWD/indic:/src:ro" -w /src vaani-indic \
+            sh -c "pip install -q pytest && python -B -m pytest -q -p no:cacheprovider test_ctc.py"
+      - name: Sidecars decode uploaded audio formats
+        run: |
+          for svc in whisper indic; do
+            docker run --rm -v "$PWD/.github/scripts:/smoke:ro" vaani-$svc python -B /smoke/decode_smoke.py $svc
+          done
+      - name: Sidecars run as an unprivileged user
+        run: |
+          for svc in whisper indic; do test "$(docker run --rm vaani-$svc id -un)" = app; done
+      - name: App starts, reaches the database and enforces its security
+        run: |
+          docker run -d --name app --network host \
+            -e DATABASE_URL=postgres://vaani:vaani@127.0.0.1:5432/vaani vaani-app
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/api/health > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8080/api/health | grep -q '"database":"up"'
+          test "$(docker exec app id -un)" = node
+          curl -sfI http://127.0.0.1:8080/ | grep -qi '^content-security-policy:'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' http://127.0.0.1:8080/)" = 421
+      - name: App logs
+        if: failure()
+        run: docker logs app || true
