@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import type pg from 'pg';
 import { MockProvider, resetDb, setupDb, startTestServer } from './helpers.js';
@@ -180,6 +180,26 @@ describe('WebSocket /ws/transcribe', () => {
 });
 
 describe('WebSocket edge cases', () => {
+  it('rejects a language the engine does not support, before connecting to it', async () => {
+    const gemini = Object.assign(new ScriptedProvider(), { name: 'gemini' });
+    const startSpy = vi.spyOn(gemini, 'start');
+    const { ws, next } = await connect([gemini]);
+    ws.send(JSON.stringify({ type: 'start', languageCodes: ['ta-IN'] }));
+    expect((await next('error')).message).toBe('Gemini Live does not support Tamil. Pick another engine or language.');
+    expect(startSpy).not.toHaveBeenCalled();
+    ws.close();
+  });
+
+  it('passes engine-specific language codes to the engine', async () => {
+    const gemini = Object.assign(new ScriptedProvider(), { name: 'gemini' });
+    const startSpy = vi.spyOn(gemini, 'start');
+    const { ws, next } = await connect([gemini]);
+    ws.send(JSON.stringify({ type: 'start', languageCodes: ['sd-IN'] }));
+    await next('ready');
+    expect(startSpy.mock.calls[0][0]).toEqual({ languageCodes: ['sd-Arab-IN'] });
+    ws.close();
+  });
+
   it('rejects stop before start and a second start', async () => {
     const { ws, messages, next } = await connect([new MockProvider()]);
     ws.send(JSON.stringify({ type: 'stop' }));

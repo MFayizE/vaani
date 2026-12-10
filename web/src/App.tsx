@@ -3,7 +3,7 @@ import { History, Mic } from 'lucide-react';
 import { api, type AppConfig } from './api';
 import { Dashboard } from './components/Dashboard';
 import { LiveTranscriber } from './components/LiveTranscriber';
-import { engineName } from './format';
+import { engineName, setLanguageNames } from './format';
 
 type Route = 'record' | 'history';
 
@@ -35,7 +35,13 @@ export function App() {
   const [savedCount, setSavedCount] = useState(0);
 
   useEffect(() => {
-    api.config().then(setConfig, (err: Error) => setConfigError(err.message));
+    api.config().then(
+      (cfg) => {
+        setLanguageNames(cfg.languages);
+        setConfig(cfg);
+      },
+      (err: Error) => setConfigError(err.message),
+    );
   }, []);
 
   useEffect(() => {

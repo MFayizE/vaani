@@ -29,6 +29,9 @@ DEVICE = os.getenv("WHISPER_DEVICE", "cpu")
 DEFAULT_PROMPT = "Hello, aap kaise ho? Main theek hoon. Let's start the meeting."
 _prompt = os.getenv("WHISPER_INITIAL_PROMPT", "").strip()
 INITIAL_PROMPT = None if _prompt.lower() == "none" else (_prompt or DEFAULT_PROMPT)
+# The Hinglish prompt only helps Hindi and auto-detected speech; for other languages it pushes Whisper
+# toward Latin script (romanized Tamil instead of Tamil script), so it is skipped there.
+PROMPT_LANGUAGES = {None, "hi", "en"}
 # Longer utterances are force-finalized so CPU work per re-transcription stays bounded.
 MAX_UTTERANCE_S = float(os.getenv("WHISPER_MAX_UTTERANCE_S", "12"))
 
@@ -61,7 +64,7 @@ def transcribe(audio: np.ndarray, language: str | None, final: bool) -> tuple[st
         beam_size=3 if final else 1,
         vad_filter=True,
         condition_on_previous_text=False,
-        initial_prompt=INITIAL_PROMPT,
+        initial_prompt=INITIAL_PROMPT if language in PROMPT_LANGUAGES else None,
     )
     text = " ".join(s.text.strip() for s in segments).strip()
     return text, info.language

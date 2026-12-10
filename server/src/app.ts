@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { ZodError } from 'zod';
+import { ENGINE_CAPS, LANGUAGES, engineLabel, isEngineId } from './languages.js';
 import { handleLiveConnection, type LiveOptions } from './live.js';
 import type { TranscriptionRepository } from './repository.js';
 import { transcriptionsRouter } from './routes/transcriptions.js';
@@ -26,7 +27,18 @@ export function buildServer({ repo, registry, webDist, live }: AppDeps): Server 
   });
 
   app.get('/api/config', (_req, res) => {
-    res.json({ providers: registry.names(), defaultProvider: registry.defaultName() });
+    const providers = registry.names();
+    res.json({
+      providers,
+      defaultProvider: registry.defaultName(),
+      engines: Object.fromEntries(providers.filter(isEngineId).map((p) => [p, { label: engineLabel(p), ...ENGINE_CAPS[p] }])),
+      languages: LANGUAGES.map(({ code, name, native, engines }) => ({
+        code,
+        name,
+        native,
+        engines: Object.keys(engines).filter((e) => providers.includes(e)),
+      })),
+    });
   });
 
   app.use('/api/transcriptions', transcriptionsRouter(repo));

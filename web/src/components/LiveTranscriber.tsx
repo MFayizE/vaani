@@ -5,20 +5,9 @@ import { startMic, type MicRecorder } from '../audio/recorder';
 import { clock, engineName, wordCount } from '../format';
 import { canSpeak, speak, stopSpeaking } from '../tts';
 import { LevelMeter, type LevelMeterHandle } from './LevelMeter';
+import { SpeechSettingsFields, useSpeechSettings } from './SpeechSettings';
 
 type Status = 'idle' | 'connecting' | 'recording' | 'finishing';
-
-const LANGUAGES: { label: string; codes: string[] }[] = [
-  { label: 'Auto, mixed Hindi and English', codes: [] },
-  { label: 'Hindi and English', codes: ['hi-IN', 'en-IN'] },
-  { label: 'Hindi', codes: ['hi-IN'] },
-  { label: 'English (India)', codes: ['en-IN'] },
-];
-
-const ENGINE_DETAIL: Record<string, string> = {
-  gemini: 'Gemini Live, streaming',
-  whisper: 'Whisper, self-hosted',
-};
 
 const STATUS_LABEL: Record<Status, string> = {
   idle: 'Ready',
@@ -41,8 +30,7 @@ function micErrorMessage(err: unknown): string {
 
 export function LiveTranscriber({ config, onSaved }: Props) {
   const [status, setStatus] = useState<Status>('idle');
-  const [provider, setProvider] = useState('');
-  const [languageIndex, setLanguageIndex] = useState(0);
+  const settings = useSpeechSettings(config);
   const [finals, setFinals] = useState<string[]>([]);
   const [partial, setPartial] = useState('');
   const [error, setError] = useState('');
@@ -56,10 +44,6 @@ export function LiveTranscriber({ config, onSaved }: Props) {
   const micRef = useRef<MicRecorder | null>(null);
   const meterRef = useRef<LevelMeterHandle>(null);
   const startedAt = useRef(0);
-
-  useEffect(() => {
-    if (config && !provider) setProvider(config.defaultProvider ?? '');
-  }, [config, provider]);
 
   useEffect(() => {
     if (status !== 'recording') return;
@@ -194,7 +178,7 @@ export function LiveTranscriber({ config, onSaved }: Props) {
     }
     micRef.current = mic;
 
-    const codes = LANGUAGES[languageIndex].codes;
+    const { provider, codes } = settings;
     const sendStart = () => ws.send(JSON.stringify({ type: 'start', provider: provider || undefined, languageCodes: codes }));
     if (ws.readyState === WebSocket.OPEN) sendStart();
     else ws.addEventListener('open', sendStart, { once: true });
@@ -240,13 +224,13 @@ export function LiveTranscriber({ config, onSaved }: Props) {
   const noEngines = config !== null && config.providers.length === 0;
   const canStart = !!config && !noEngines;
   const words = wordCount(`${transcript} ${partial}`);
-  const engine = provider || config?.defaultProvider || '';
+  const engine = settings.provider || config?.defaultProvider || '';
 
   return (
     <div className="page">
       <header className="page-head">
         <h1>Record</h1>
-        <p className="lede">Speak in Hindi, English or both. Words appear as you talk and are saved when you stop.</p>
+        <p className="lede">Speak in English or any of India's 22 languages, or mix them. Words appear as you talk and are saved when you stop.</p>
       </header>
 
       <div className="record-layout">
@@ -263,7 +247,7 @@ export function LiveTranscriber({ config, onSaved }: Props) {
 
           <div className="sheet-body" aria-live="polite" aria-atomic="false">
             {transcript || partial ? (
-              <p className="transcript">
+              <p className="transcript" dir="auto">
                 {finals.map((text, i) => (
                   <span key={i} className="seg">
                     {text}{' '}
@@ -296,7 +280,7 @@ export function LiveTranscriber({ config, onSaved }: Props) {
               type="button"
               className={`record-btn${status === 'recording' ? ' is-recording' : ''}`}
               onClick={status === 'recording' ? stop : start}
-              disabled={!canStart || status === 'connecting' || status === 'finishing'}
+              disabled={!canStart || !!settings.engineProblem(settings.provider) || status === 'connecting' || status === 'finishing'}
             >
               {status === 'recording' ? (
                 <Square size={16} strokeWidth={1.5} fill="currentColor" aria-hidden />
@@ -316,27 +300,7 @@ export function LiveTranscriber({ config, onSaved }: Props) {
             <h2 id="settings-label" className="panel-title">
               Settings
             </h2>
-            <label className="field">
-              <span className="field-label">Engine</span>
-              <select value={provider} onChange={(e) => setProvider(e.target.value)} disabled={busy || !config?.providers.length}>
-                {!config?.providers.length && <option value="">{config ? 'None configured' : 'Loading'}</option>}
-                {config?.providers.map((p) => (
-                  <option key={p} value={p}>
-                    {ENGINE_DETAIL[p] ?? p}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span className="field-label">Language</span>
-              <select value={languageIndex} onChange={(e) => setLanguageIndex(Number(e.target.value))} disabled={busy}>
-                {LANGUAGES.map((o, i) => (
-                  <option key={o.label} value={i}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SpeechSettingsFields config={config} settings={settings} disabled={busy} />
           </section>
 
           <section className="panel" aria-labelledby="session-label">
@@ -374,7 +338,7 @@ export function LiveTranscriber({ config, onSaved }: Props) {
                           setSpeaking(false);
                         } else {
                           setSpeaking(true);
-                          speak(saved.text, () => setSpeaking(false));
+                          speak(saved.text, saved.language, () => setSpeaking(false));
                         }
                       }}
                     >

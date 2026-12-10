@@ -16,9 +16,27 @@ export interface Page {
   offset: number;
 }
 
+export interface EngineInfo {
+  label: string;
+  /** Can detect the language itself. */
+  autoDetect: boolean;
+  /** Accepts several language hints at once (code-mixed speech). */
+  multiLanguage: boolean;
+}
+
+export interface LanguageInfo {
+  code: string;
+  name: string;
+  native: string;
+  /** Configured engines that can transcribe this language. */
+  engines: string[];
+}
+
 export interface AppConfig {
   providers: string[];
   defaultProvider: string | null;
+  engines: Record<string, EngineInfo>;
+  languages: LanguageInfo[];
 }
 
 export class ApiError extends Error {

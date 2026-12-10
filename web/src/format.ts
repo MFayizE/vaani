@@ -39,6 +39,7 @@ export function wordCount(text: string): number {
 const ENGINE_NAMES: Record<string, string> = {
   gemini: 'Gemini Live',
   whisper: 'Whisper',
+  indic: 'IndicConformer',
   manual: 'Typed',
 };
 
@@ -46,11 +47,17 @@ export function engineName(id: string): string {
   return ENGINE_NAMES[id] ?? id;
 }
 
+/** Filled from /api/config once it loads; until then codes show as-is. */
+const languageNames = new Map<string, string>();
+
+export function setLanguageNames(list: { code: string; name: string }[]): void {
+  for (const { code, name } of list) languageNames.set(code, name.replace(/ \(India\)$/, ''));
+}
+
 export function languageName(code: string | null): string {
   if (!code || code === 'auto') return 'Auto';
-  const names: Record<string, string> = { 'hi-IN': 'Hindi', 'en-IN': 'English' };
   return code
     .split(',')
-    .map((c) => names[c] ?? c)
+    .map((c) => languageNames.get(c) ?? c)
     .join(' + ');
 }

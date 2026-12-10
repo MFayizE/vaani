@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { z } from 'zod';
 import { WebSocket, type RawData } from 'ws';
+import { resolveLanguages } from './languages.js';
 import type { TranscriptionRepository } from './repository.js';
 import type { ProviderRegistry } from './stt/registry.js';
 import type { SttSession } from './stt/types.js';
@@ -9,7 +10,8 @@ import type { SttSession } from './stt/types.js';
  * One WebSocket per recording.
  *
  * client -> server
- *   {"type":"start","provider"?: "gemini"|"whisper","languageCodes"?: ["hi-IN","en-IN"]}
+ *   {"type":"start","provider"?: "gemini"|"whisper"|"indic","languageCodes"?: ["hi-IN","en-IN"]}
+ *     languageCodes are registry codes (src/languages.ts); empty means auto-detect
  *   binary frames: 16 kHz mono PCM16 little-endian
  *   {"type":"stop","save"?: true}
  *
@@ -81,12 +83,14 @@ export function handleLiveConnection(ws: WebSocket, _req: IncomingMessage, { rep
     if (!stt) {
       return fail(provider ? `Unknown or unconfigured provider "${provider}"` : 'No speech-to-text provider configured');
     }
+    const resolved = resolveLanguages(stt.name, codes);
+    if (!resolved.ok) return fail(resolved.message);
     state = 'starting';
     let timer: NodeJS.Timeout | undefined;
     let abandoned = false;
     try {
       const opened = stt.start(
-        { languageCodes: codes },
+        { languageCodes: resolved.engineCodes },
         {
           onPartial: (text) => {
             if (state === 'done') return;

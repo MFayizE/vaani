@@ -118,7 +118,15 @@ describe('REST /api/transcriptions', () => {
   it('returns JSON 404 for unknown API routes and lists providers', async () => {
     expect((await request(server).get('/api/nope')).status).toBe(404);
     const cfg = await request(server).get('/api/config');
-    expect(cfg.body).toEqual({ providers: [], defaultProvider: null });
+    expect(cfg.body).toMatchObject({ providers: [], defaultProvider: null, engines: {} });
+    // All 23 languages are listed; with no engine configured none of them is usable yet.
+    expect(cfg.body.languages).toHaveLength(23);
+    expect(cfg.body.languages.find((l: { code: string }) => l.code === 'ta-IN')).toEqual({
+      code: 'ta-IN',
+      name: 'Tamil',
+      native: 'தமிழ்',
+      engines: [],
+    });
   });
 });
 

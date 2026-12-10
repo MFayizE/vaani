@@ -81,7 +81,7 @@ export function Dashboard() {
       return;
     }
     setSpeakingId(t.id);
-    speak(t.text, () => setSpeakingId((cur) => (cur === t.id ? null : cur)));
+    speak(t.text, t.language, () => setSpeakingId((cur) => (cur === t.id ? null : cur)));
   }
 
   const total = page?.total ?? 0;
@@ -203,8 +203,8 @@ export function Dashboard() {
             ) : (
               <li key={t.id} className="row">
                 <div className="row-main">
-                  <h3 className="row-title">{t.title}</h3>
-                  <p className="row-text">{t.text}</p>
+                  <h3 className="row-title" dir="auto">{t.title}</h3>
+                  <p className="row-text" dir="auto">{t.text}</p>
                 </div>
                 <dl className="row-meta">
                   <div>
