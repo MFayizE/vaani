@@ -1,14 +1,16 @@
 # Testing
 
-Everything below was run on 26 Nov 2026 on Windows 11 (8-core CPU, Docker Desktop), Node 22, Postgres 16.
-"Live" means the real server talking to the real engines, not mocks.
+Two rounds, both on Windows 11 (8-core CPU, Docker Desktop), Node 22, Postgres 16: the core live pipeline
+(26 Nov 2026) and the language, upload, export and AI features (10 Dec 2026). "Live" means the real server
+talking to the real engines with real speech, not mocks.
 
 ## How to reproduce
 
 ```bash
 docker compose up -d db whisper
-cd server && npm test                                        # 49 tests, real Postgres
-cd ../whisper && python -m pytest -q test_segmenter.py       # 6 tests
+cd server && npm test                                        # 124 tests, real Postgres
+cd ../e2e && npx playwright test --project=desktop --project=mobile   # 13 browser tests, fake mic
+cd ../whisper && python -m pytest -q test_segmenter.py       # 7 tests
 
 # Live: make speech clips with Gemini TTS, stream them through the app at real-time pace
 cd ../server
@@ -22,10 +24,18 @@ npm run stream-wav -- hindi.wav --provider gemini --abort-after 3000 # drop the 
 
 | Suite | Count | Covers |
 | --- | --- | --- |
-| `server/test/transcriptions.api.test.ts` | 23 | CRUD, validation, pagination, search (case-insensitive, Devanagari, literal `%` and `_`), id bounds, 413 for oversized bodies, 50,000-char limit, NUL characters, cleared title regenerated, wrong body shapes, markup stored as text |
-| `server/test/live.ws.test.ts` | 21 | Streaming flow, language hints, empty result, `save=false`, unknown provider, bad control messages, stop before start, double start, audio before start, odd-length PCM frames, engine dying mid-recording, non-fatal engine errors, client disconnect with and without text, client leaving while the engine connects, start timeout, session length cap, last interim text kept, no duplicate of finalized text, connect failure reported once, concurrent sessions |
+| `server/test/transcriptions.api.test.ts` | 28 | CRUD, validation, pagination, search (case-insensitive, Devanagari, literal `%` and `_`), id bounds, 413, 50,000-char limit, NUL characters, cleared title regenerated, markup stored as text, segments returned and exported, segments dropped when text is edited |
+| `server/test/live.ws.test.ts` | 25 | Streaming flow, language validation before connecting, engine-specific codes, segment timing (engine-given and estimated, clamped and monotonic), empty result, `save=false`, bad control messages, stop before start, double start, odd-length PCM frames, engine dying mid-recording, client disconnect, start timeout, session cap, interim text kept, concurrent sessions |
+| `server/test/ai.test.ts` | 14 | Summary, action items, AI title only for automatic titles, summary language, translation aligned to segments, translated SRT export and file name, derived data cleared on edit, 503 without a key, misaligned and batched translations |
+| `server/test/segments.test.ts` | 14 | Sentence splitting in Latin, Devanagari and Urdu scripts, proportional timing, grouping word timings by punctuation, pause, speaker and length, reconciling truncated timestamped transcripts, WAV duration |
+| `server/test/export.test.ts` | 13 | SRT, WebVTT, Markdown, JSON and text output, untimed fallback, UTF-8 and ASCII file names |
+| `server/test/upload.test.ts` | 9 | Upload with segments and speakers, file-name titles in any script, type and size limits, live-only engines, unsupported languages, engine errors (502) and silence (422) |
+| `server/test/languages.test.ts` | 9 | 23 languages, every Indian language has an engine path, code mapping, auto-detect rules, mixed-language rules |
+| `server/test/gemini-file.test.ts` | 5 | Gemini file path with `fetch` mocked: complete timings, truncated timings, one request rate limited, both failing, request shape |
 | `server/test/unit.test.ts` | 5 | Default titles, provider registry |
-| `whisper/test_segmenter.py` | 6 | Silence, partial and final timing, forced finalization, flush, short blips, odd byte counts |
+| `server/test/openapi.test.ts` | 2 | The OpenAPI file is served and every documented route exists |
+| `e2e/tests/*.spec.ts` (Playwright) | 13 | Real Chrome with a fake microphone: recording with live text, Space shortcut, blocked mic, SRT download, file upload, file validation, history create, search, edit and delete, markup safety, AI summary and translation tabs, phone navigation and 44 px targets, manifest and icons, skip link |
+| `whisper/test_segmenter.py` | 7 | Silence, partial and final timing, forced finalization, flush, short blips, odd byte counts, stream positions |
 
 ## Live engine results
 
@@ -88,7 +98,49 @@ Hindi and Hinglish; Whisper is the self-hosted option that is exact on English.
 | Whitespace-only edit, Escape key | Save disabled; Escape cancels |
 | Layout at 375, 768, 1280, 1440 px, light and dark | No horizontal scroll, no console errors |
 
-## Bugs found by this testing and fixed
+## Indian languages, uploads and AI (10 Dec 2026)
+
+Clips were made with Gemini TTS (`scripts/tts-sample.ts`, now through the Interactions API).
+
+**Language routing**
+
+| Test | Result |
+| --- | --- |
+| Tamil, live, Whisper `base` with the Hinglish prompt | Romanized ("Vannakam. Nolai...") instead of Tamil script. Fixed: the prompt now applies only to Hindi and auto-detect |
+| Tamil, live, Whisper after the fix | Tamil script, one letter off (`மனிக்கு` for `மணிக்கு`) |
+| Tamil, live, Gemini | Rejected before connecting: Tamil is not in Gemini Live's documented list |
+| Sindhi, live, Gemini (`sd-Arab-IN`) | Exact, in Arabic script |
+| Picker | Choosing Tamil switches to Whisper and disables Gemini with "(no Tamil)"; seven languages show "(no engine configured)" until IndicConformer is added |
+
+**File uploads**
+
+| File | Engine | Result |
+| --- | --- | --- |
+| Tamil WAV | Gemini | Exact, including `மணிக்கு`, with word timings. Tamil is not in Google's documented list, so the registry still does not offer it |
+| Hinglish MP3 (encoded with PyAV) | Whisper | Decoded fine; English rendering of the Hindi, last sentence garbled (known `base` limit) |
+| Hinglish WAV | Gemini, timestamped mode alone | **Only 48 of 173 characters**, middle sentences dropped and script switched. Plain mode returned all of it |
+| Same file | Gemini, as shipped (plain + timestamped in parallel) | Full text, five sentence segments spread over the real 11.7 s |
+| Two voices joined (20 s), speakers on | Gemini | Before the fix: cut after 9 s. After: full text, eight segments; speaker labels lost on this fallback path |
+| Several uploads within a minute | Gemini | `429`: the free tier allows 3 file transcriptions per minute. Now one failed request falls back to the other, and two failures give a plain-language message |
+
+**AI (Gemini 3.5 Flash-Lite)**
+
+| Test | Result |
+| --- | --- |
+| Summary of the two-voice transcript | Correct summary, both action items found (purchase order, slides), title generated |
+| Tamil translation | Eight sentences, each kept on its original timestamp; Tamil SRT download with `-ta-IN` in the file name |
+| Markdown export | Includes summary and action items |
+
+**UI**
+
+| Test | Result |
+| --- | --- |
+| Export menu in History rows on a phone | Opened 105 px off screen. Fixed: opens toward the side with room |
+| Transcript page on tablet | The Record page's phone rules leaked in (summary forced into two columns). Fixed by scoping them |
+| Download file names | "...hai..vtt" with stray dots. Fixed: letters, digits and dashes only, real title in `filename*` |
+| Upload page | Drag and drop, size and type checks, duration read in the browser, progress, cancel, redirect to the transcript |
+
+## Bugs found by the first round and fixed
 
 1. Search treated `%` and `_` as wildcards (`%` matched every row).
 2. Oversized request bodies returned 500 instead of 413.
@@ -111,6 +163,7 @@ Hindi and Hinglish; Whisper is the self-hosted option that is exact on English.
 
 - A human speaking into a real microphone (all audio was synthetic speech played through a fake mic or streamed).
 - Real phones (Safari on iOS, Chrome on Android); only browser emulation at phone sizes.
-- The deployed cloud build (Render + Neon), including TLS and proxy timeouts.
+- A hosted deployment of Vaani (TLS, proxy timeouts).
 - A full 9.5-minute session at real-time pace (the cap was tested at 4 s).
-- Whisper on a GPU.
+- Uploads over 14 MB, which go through Gemini's Files API.
+- Whisper on a GPU, and the IndicConformer engine (not added yet).

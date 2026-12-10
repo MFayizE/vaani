@@ -46,6 +46,44 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: vaani
+          POSTGRES_PASSWORD: vaani
+          POSTGRES_DB: vaani
+        ports: ["5434:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vaani" --health-interval 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+            e2e/package-lock.json
+      - run: npm ci
+        working-directory: server
+      - run: npm ci && npm run build
+        working-directory: web
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: e2e
+      # Runs the real server with the scripted demo engine (FAKE_ENGINES), so no API keys are needed.
+      - run: npx playwright test --project=desktop --project=mobile
+        working-directory: e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-traces
+          path: e2e/test-results
+          retention-days: 7
+
   whisper:
     runs-on: ubuntu-latest
     defaults:
