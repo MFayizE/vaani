@@ -1,4 +1,5 @@
 import { GoogleGenAI, Modality, type LiveServerMessage, type Session } from '@google/genai';
+import { LANGUAGES } from '../languages.js';
 import { parseOffset, reconcileTimed, wordsToSegments, type TimedWord } from '../segments.js';
 import type { FileInput, FileResult, SttHandlers, SttProvider, SttSession, SttStartOptions } from './types.js';
 
@@ -13,6 +14,14 @@ interface InteractionResponse {
 }
 
 type ContentPart = NonNullable<NonNullable<InteractionResponse['steps']>[number]['content']>[number];
+
+/**
+ * Language codes sent for "Auto-detect" file transcriptions. With no codes, the file model stopped after the
+ * first language on mixed recordings (98 s of English, Hindi, Hinglish, Tamil and Bengali came back as one
+ * English sentence); with every supported code it transcribed all of it, and single-language clips were
+ * unchanged.
+ */
+export const GEMINI_AUTO_CODES: string[] = LANGUAGES.map((l) => l.engines.gemini).filter((c): c is string => !!c);
 
 function textParts(body: InteractionResponse): ContentPart[] {
   return (body.steps ?? []).flatMap((s) => s.content ?? []).filter((c) => typeof c.text === 'string');
@@ -77,10 +86,11 @@ export class GeminiLiveProvider implements SttProvider {
         audio = { type: 'audio', uri: uploaded.uri, mime_type: input.mimeType };
       }
 
+      const codes = input.languageCodes.length ? input.languageCodes : GEMINI_AUTO_CODES;
       // Either request alone still gives a usable result; only both failing is an error.
       const [plainRes, timedRes] = await Promise.allSettled([
-        this.interact(audio, input.languageCodes, { type: 'verbatim' }),
-        this.interact(audio, input.languageCodes, {
+        this.interact(audio, codes, { type: 'verbatim' }),
+        this.interact(audio, codes, {
           type: 'verbatim',
           timestamp_granularities: ['word'],
           ...(input.speakers ? { diarization_mode: 'speaker' } : {}),

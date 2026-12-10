@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GeminiLiveProvider } from '../src/stt/gemini.js';
+import { GEMINI_AUTO_CODES, GeminiLiveProvider } from '../src/stt/gemini.js';
 import type { FileInput } from '../src/stt/types.js';
 
 const input: FileInput = { data: Buffer.from('audio'), mimeType: 'audio/wav', fileName: 'a.wav', languageCodes: [], speakers: false, durationHintMs: 6000 };
@@ -75,5 +75,14 @@ describe('GeminiLiveProvider.transcribeFile', () => {
     expect(bodies.map((b) => b.generation_config.transcription_config.language_codes)).toEqual([['hi-IN'], ['hi-IN']]);
     expect(bodies.find((b) => b.generation_config.transcription_config.mode.timestamp_granularities).generation_config.transcription_config.mode.diarization_mode).toBe('speaker');
     expect(bodies[0].input[0].content[0]).toMatchObject({ type: 'audio', mime_type: 'audio/wav', data: Buffer.from('audio').toString('base64') });
+  });
+
+  it('sends every supported language for auto-detect, so mixed recordings are not cut short', async () => {
+    const spy = vi.fn(async () => json(200, plainBody('x')));
+    vi.stubGlobal('fetch', spy);
+    await provider.transcribeFile({ ...input, languageCodes: [] });
+    const codes = JSON.parse(String((spy.mock.calls[0] as unknown as [string, RequestInit])[1].body)).generation_config.transcription_config.language_codes;
+    expect(codes).toEqual(GEMINI_AUTO_CODES);
+    expect(codes).toEqual(expect.arrayContaining(['en-IN', 'hi-IN', 'bn-IN', 'te-IN']));
   });
 });
