@@ -33,7 +33,7 @@ export async function setupDb(): Promise<pg.Pool> {
 }
 
 export async function resetDb(pool: pg.Pool): Promise<void> {
-  await pool.query('TRUNCATE transcriptions RESTART IDENTITY');
+  await pool.query('TRUNCATE transcriptions, segments RESTART IDENTITY CASCADE');
 }
 
 /**

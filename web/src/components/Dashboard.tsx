@@ -5,6 +5,7 @@ import { api, ApiError, type Page, type Transcription } from '../api';
 const isGone = (err: unknown) => err instanceof ApiError && err.status === 404;
 import { clock, count, engineName, fullDate, languageName, when } from '../format';
 import { canSpeak, speak, stopSpeaking } from '../tts';
+import { ExportMenu } from './ExportMenu';
 
 const PAGE_SIZE = 10;
 const ICON = { size: 16, strokeWidth: 1.5, 'aria-hidden': true } as const;
@@ -203,7 +204,9 @@ export function Dashboard() {
             ) : (
               <li key={t.id} className="row">
                 <div className="row-main">
-                  <h3 className="row-title" dir="auto">{t.title}</h3>
+                  <h3 className="row-title" dir="auto">
+                    <a href={`#/t/${t.id}`}>{t.title}</a>
+                  </h3>
                   <p className="row-text" dir="auto">{t.text}</p>
                 </div>
                 <dl className="row-meta">
@@ -255,6 +258,7 @@ export function Dashboard() {
                           {speakingId === t.id ? <Pause {...ICON} /> : <Play {...ICON} />}
                         </button>
                       )}
+                      <ExportMenu id={t.id} compact />
                       <button
                         type="button"
                         className="icon-btn"

@@ -2,9 +2,10 @@ import type { IncomingMessage } from 'node:http';
 import { z } from 'zod';
 import { WebSocket, type RawData } from 'ws';
 import { resolveLanguages } from './languages.js';
-import type { TranscriptionRepository } from './repository.js';
+import { splitSegment } from './segments.js';
+import type { Segment, TranscriptionRepository } from './repository.js';
 import type { ProviderRegistry } from './stt/registry.js';
-import type { SttSession } from './stt/types.js';
+import type { SegmentTiming, SttSession } from './stt/types.js';
 
 /**
  * One WebSocket per recording.
@@ -67,6 +68,22 @@ export function handleLiveConnection(ws: WebSocket, _req: IncomingMessage, { rep
   let carry: Buffer | null = null;
   let maxTimer: NodeJS.Timeout | undefined;
   const finals: string[] = [];
+  const segments: Segment[] = [];
+  const audioMs = () => Math.round((bytes / BYTES_PER_SECOND) * 1000);
+  /**
+   * Engines that know where an utterance sits (Whisper) give its timing. Otherwise (Gemini Live) it runs
+   * from the end of the previous segment to the audio received when the final arrived: slightly late by the
+   * engine's latency, but monotonic and good enough for subtitles.
+   */
+  const addSegment = (text: string, timing?: SegmentTiming) => {
+    const clean = text.trim();
+    if (!clean) return;
+    const previousEnd = segments.at(-1)?.endMs ?? 0;
+    const startMs = Math.max(previousEnd, Math.min(timing?.startMs ?? previousEnd, audioMs()));
+    const endMs = Math.max(startMs, Math.min(timing?.endMs ?? audioMs(), audioMs()));
+    // A whole turn can arrive as one final; split it into sentences so subtitles stay short.
+    segments.push(...splitSegment({ startMs, endMs, text: clean }));
+  };
   // Latest interim text not yet covered by a final. Used if the engine never finalizes it
   // (slow engine timed out, engine died), so the user does not lose what they saw on screen.
   let lastPartial = '';
@@ -97,11 +114,12 @@ export function handleLiveConnection(ws: WebSocket, _req: IncomingMessage, { rep
             lastPartial = text.trim();
             send({ type: 'partial', text });
           },
-          onFinal: (text) => {
+          onFinal: (text, timing) => {
             if (state === 'done') return;
             lastPartial = '';
             finals.push(text.trim());
-            send({ type: 'final', text });
+            addSegment(text, timing);
+            send({ type: 'final', text, startMs: segments.at(-1)?.startMs, endMs: segments.at(-1)?.endMs });
           },
           onError: (err, fatal) => {
             // While connecting, a failure surfaces as the start() rejection; reporting it here too would duplicate it.
@@ -152,6 +170,7 @@ export function handleLiveConnection(ws: WebSocket, _req: IncomingMessage, { rep
     if (lastPartial) {
       // Unfinalized tail: keep it rather than drop it, and show it to the client as final.
       finals.push(lastPartial);
+      addSegment(lastPartial);
       send({ type: 'final', text: lastPartial });
       lastPartial = '';
     }
@@ -165,7 +184,8 @@ export function handleLiveConnection(ws: WebSocket, _req: IncomingMessage, { rep
         text,
         language: languageCodes.length ? languageCodes.join(',') : 'auto',
         provider: providerName,
-        durationMs: Math.round((bytes / BYTES_PER_SECOND) * 1000),
+        durationMs: audioMs(),
+        segments,
       });
       send({ type: 'saved', transcription });
     } catch (err) {

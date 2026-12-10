@@ -9,6 +9,29 @@ export interface Transcription {
   updatedAt: string;
 }
 
+export interface Segment {
+  startMs: number;
+  endMs: number;
+  text: string;
+  speaker: string | null;
+}
+
+export interface TranscriptionDetail extends Transcription {
+  segments: Segment[];
+}
+
+export const EXPORT_FORMATS = [
+  { format: 'txt', label: 'Plain text', ext: '.txt' },
+  { format: 'md', label: 'Markdown', ext: '.md' },
+  { format: 'srt', label: 'Subtitles (SRT)', ext: '.srt' },
+  { format: 'vtt', label: 'Subtitles (WebVTT)', ext: '.vtt' },
+  { format: 'json', label: 'JSON', ext: '.json' },
+] as const;
+
+export function exportUrl(id: number, format: string): string {
+  return `/api/transcriptions/${id}/export?format=${format}`;
+}
+
 export interface Page {
   items: Transcription[];
   total: number;
@@ -74,6 +97,7 @@ export const api = {
     if (params.q) qs.set('q', params.q);
     return http<Page>(`/api/transcriptions?${qs}`);
   },
+  get: (id: number) => http<TranscriptionDetail>(`/api/transcriptions/${id}`),
   create: (data: { title?: string; text: string }) =>
     http<Transcription>('/api/transcriptions', { method: 'POST', body: JSON.stringify(data) }),
   update: (id: number, data: { title?: string; text?: string }) =>

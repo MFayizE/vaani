@@ -17,7 +17,7 @@ import numpy as np
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from faster_whisper import WhisperModel
 
-from segmenter import Job, Segmenter
+from segmenter import SAMPLE_RATE, Job, Segmenter
 
 log = logging.getLogger("whisper")
 logging.basicConfig(level=logging.INFO)
@@ -103,6 +103,8 @@ async def ws_transcribe(ws: WebSocket) -> None:
                 msg = {"type": job.kind, "text": text}
                 if job.kind == "final":
                     msg["language"] = lang
+                    msg["start"] = round(job.start / SAMPLE_RATE, 3)
+                    msg["end"] = round(job.end / SAMPLE_RATE, 3)
                 await send(msg)
 
     def schedule(job: Job) -> None:

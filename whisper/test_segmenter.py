@@ -57,3 +57,16 @@ def test_too_short_blip_is_ignored():
 def test_odd_byte_count_is_tolerated():
     seg = Segmenter()
     assert seg.feed(frame(0.1, True) + b"\x00") == []
+
+
+def test_final_jobs_carry_stream_positions():
+    seg = Segmenter(partial_every_s=100, silence_s=0.7)
+    # 1 s silence, 2 s speech, 1 s silence, then 1 s speech flushed at the end
+    jobs = feed_all(seg, [frame(0.1, False)] * 10 + [frame(0.1, True)] * 20 + [frame(0.1, False)] * 10 + [frame(0.1, True)] * 10)
+    first = [j for j in jobs if j.kind == "final"][0]
+    # The buffer keeps one frame of leading silence, so speech starts 0.1 s early at most.
+    assert 0.8 * SAMPLE_RATE <= first.start <= 1.0 * SAMPLE_RATE
+    assert first.end == 3 * SAMPLE_RATE
+    last = seg.flush()
+    assert last is not None and last.end == 5 * SAMPLE_RATE
+    assert last.start >= first.end

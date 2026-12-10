@@ -6,7 +6,8 @@ import type { SttHandlers, SttProvider, SttSession, SttStartOptions } from './ty
  *
  * Protocol (sidecar side is whisper/app.py):
  *   client -> {"type":"start","language":"hi"|null}, then binary PCM frames, then {"type":"end"}
- *   server -> {"type":"partial","text"} | {"type":"final","text","language"} | {"type":"done"} | {"type":"error","message"}
+ *   server -> {"type":"partial","text"} | {"type":"final","text","language","start","end"} | {"type":"done"} | {"type":"error","message"}
+ *   start/end are seconds from the beginning of the stream
  */
 export class WhisperProvider implements SttProvider {
   readonly name = 'whisper';
@@ -32,14 +33,17 @@ export class WhisperProvider implements SttProvider {
 
     ws.on('message', (data, isBinary) => {
       if (isBinary) return;
-      let msg: { type: string; text?: string; message?: string };
+      let msg: { type: string; text?: string; message?: string; start?: number; end?: number };
       try {
         msg = JSON.parse(data.toString());
       } catch {
         return;
       }
       if (msg.type === 'partial' && msg.text) handlers.onPartial(msg.text);
-      else if (msg.type === 'final' && msg.text) handlers.onFinal(msg.text);
+      else if (msg.type === 'final' && msg.text) {
+        const timed = typeof msg.start === 'number' && typeof msg.end === 'number';
+        handlers.onFinal(msg.text, timed ? { startMs: Math.round(msg.start! * 1000), endMs: Math.round(msg.end! * 1000) } : undefined);
+      }
       else if (msg.type === 'error') handlers.onError(new Error(msg.message ?? 'whisper error'));
       else if (msg.type === 'done') done?.();
     });

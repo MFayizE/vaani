@@ -4,6 +4,7 @@ import { liveSocketUrl, type AppConfig, type Transcription } from '../api';
 import { startMic, type MicRecorder } from '../audio/recorder';
 import { clock, engineName, wordCount } from '../format';
 import { canSpeak, speak, stopSpeaking } from '../tts';
+import { ExportMenu } from './ExportMenu';
 import { LevelMeter, type LevelMeterHandle } from './LevelMeter';
 import { SpeechSettingsFields, useSpeechSettings } from './SpeechSettings';
 
@@ -350,8 +351,9 @@ export function LiveTranscriber({ config, onSaved }: Props) {
                     {copied ? <Check size={16} strokeWidth={1.5} aria-hidden /> : <Copy size={16} strokeWidth={1.5} aria-hidden />}
                     {copied ? 'Copied' : 'Copy text'}
                   </button>
-                  <a className="btn btn-quiet" href="#/history">
-                    Open history
+                  <ExportMenu id={saved.id} />
+                  <a className="btn btn-quiet" href={`#/t/${saved.id}`}>
+                    Open
                   </a>
                 </div>
               </div>

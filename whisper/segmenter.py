@@ -22,6 +22,9 @@ SAMPLE_RATE = 16_000
 class Job:
     kind: str  # "partial" | "final"
     audio: np.ndarray  # float32 mono in [-1, 1]
+    # Position of the speech in the whole stream, in samples (trailing silence excluded).
+    start: int = 0
+    end: int = 0
 
 
 class Segmenter:
@@ -38,6 +41,7 @@ class Segmenter:
         self.max_samples = int(max_utterance_s * SAMPLE_RATE)
         self.min_speech = int(min_speech_s * SAMPLE_RATE)
         self.energy_threshold = energy_threshold
+        self.total = 0  # samples fed since the stream started; never reset
         self._reset()
 
     def _reset(self) -> None:
@@ -57,6 +61,7 @@ class Segmenter:
         frame = np.frombuffer(pcm16, dtype="<i2").astype(np.float32) / 32768.0
         if frame.size == 0:
             return []
+        self.total += frame.size
 
         voiced = float(np.sqrt(np.mean(frame**2))) >= self.energy_threshold
         if voiced:
@@ -81,14 +86,20 @@ class Segmenter:
 
         if self.since_partial >= self.partial_every and voiced:
             self.since_partial = 0
-            return [Job("partial", self._audio())]
+            return [self._job("partial", self._audio())]
         return []
+
+    def _job(self, kind: str, audio: np.ndarray) -> Job:
+        start = self.total - audio.size
+        end = max(start, self.total - self.trailing_silence)
+        return Job(kind, audio, start, end)
 
     def _finalize(self) -> Job | None:
         audio = self._audio()
         enough_speech = self.speech_samples >= self.min_speech
+        job = self._job("final", audio) if enough_speech else None
         self._reset()
-        return Job("final", audio) if enough_speech else None
+        return job
 
     def flush(self) -> Job | None:
         """Called when the client stops: finalize whatever is buffered."""

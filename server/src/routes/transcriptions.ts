@@ -1,8 +1,11 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
+import { EXPORT_FORMATS, contentDisposition, contentType, render } from '../export.js';
 import type { TranscriptionRepository } from '../repository.js';
 
 const idSchema = z.coerce.number().int().positive();
+
+const exportSchema = z.object({ format: z.enum(EXPORT_FORMATS).default('txt') });
 
 const listSchema = z.object({
   q: z.string().trim().max(200).optional(),
@@ -51,12 +54,30 @@ export function transcriptionsRouter(repo: TranscriptionRepository): Router {
   router.get(
     '/:id',
     wrap(async (req, res) => {
-      const item = await repo.get(idSchema.parse(req.params.id));
+      const id = idSchema.parse(req.params.id);
+      const item = await repo.get(id);
       if (!item) {
         res.status(404).json({ error: 'Transcription not found' });
         return;
       }
-      res.json(item);
+      res.json({ ...item, segments: await repo.segments(id) });
+    }),
+  );
+
+  router.get(
+    '/:id/export',
+    wrap(async (req, res) => {
+      const id = idSchema.parse(req.params.id);
+      const { format } = exportSchema.parse(req.query);
+      const item = await repo.get(id);
+      if (!item) {
+        res.status(404).json({ error: 'Transcription not found' });
+        return;
+      }
+      const body = render(format, item, await repo.segments(id));
+      res.setHeader('Content-Type', contentType(format));
+      res.setHeader('Content-Disposition', contentDisposition(item, format));
+      res.send(body);
     }),
   );
 

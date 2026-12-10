@@ -200,6 +200,49 @@ describe('WebSocket edge cases', () => {
     ws.close();
   });
 
+  it('saves segments with the engine timing when given, estimated from audio when not', async () => {
+    const p = new ScriptedProvider();
+    const { ws, next } = await connect([p]);
+    ws.send(JSON.stringify({ type: 'start' }));
+    await next('ready');
+    ws.send(oneSecond);
+    ws.send(oneSecond);
+    await sleep(100);
+    // Whisper-style: exact position inside the stream.
+    p.handlers.onFinal('timed sentence', { startMs: 200, endMs: 1500 });
+    ws.send(oneSecond);
+    await sleep(100);
+    // Gemini-style: no timing, so it runs from the previous end to the 3 s of audio received.
+    p.handlers.onFinal('untimed sentence');
+    ws.send(JSON.stringify({ type: 'stop' }));
+    const { id } = (await next('saved')).transcription as { id: number };
+    const rows = await pool.query('SELECT idx, start_ms, end_ms, text FROM segments WHERE transcription_id = $1 ORDER BY idx', [id]);
+    expect(rows.rows).toEqual([
+      { idx: 0, start_ms: 200, end_ms: 1500, text: 'timed sentence' },
+      { idx: 1, start_ms: 1500, end_ms: 3000, text: 'untimed sentence' },
+    ]);
+    ws.close();
+  });
+
+  it('never lets engine timing run past the audio received or go backwards', async () => {
+    const p = new ScriptedProvider();
+    const { ws, next } = await connect([p]);
+    ws.send(JSON.stringify({ type: 'start' }));
+    await next('ready');
+    ws.send(oneSecond);
+    await sleep(100);
+    p.handlers.onFinal('too long', { startMs: 500, endMs: 9000 });
+    p.handlers.onFinal('goes back', { startMs: 100, endMs: 400 });
+    ws.send(JSON.stringify({ type: 'stop' }));
+    const { id } = (await next('saved')).transcription as { id: number };
+    const rows = await pool.query('SELECT start_ms, end_ms FROM segments WHERE transcription_id = $1 ORDER BY idx', [id]);
+    expect(rows.rows).toEqual([
+      { start_ms: 500, end_ms: 1000 },
+      { start_ms: 1000, end_ms: 1000 },
+    ]);
+    ws.close();
+  });
+
   it('rejects stop before start and a second start', async () => {
     const { ws, messages, next } = await connect([new MockProvider()]);
     ws.send(JSON.stringify({ type: 'stop' }));

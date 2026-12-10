@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import type pg from 'pg';
 import type { Server } from 'node:http';
+import { TranscriptionRepository } from '../src/repository.js';
 import { resetDb, setupDb, startTestServer } from './helpers.js';
 
 let pool: pg.Pool;
@@ -127,6 +128,62 @@ describe('REST /api/transcriptions', () => {
       native: 'தமிழ்',
       engines: [],
     });
+  });
+});
+
+describe('segments and export', () => {
+  const seed = () =>
+    new TranscriptionRepository(pool).create({
+      title: 'Standup',
+      text: 'First point. Second point.',
+      durationMs: 5000,
+      provider: 'whisper',
+      segments: [
+        { startMs: 0, endMs: 2000, text: 'First point.' },
+        { startMs: 2000, endMs: 4800, text: 'Second point.' },
+      ],
+    });
+
+  it('returns segments with a single transcription', async () => {
+    const { id } = await seed();
+    const res = await request(server).get(`/api/transcriptions/${id}`);
+    expect(res.body.segments).toEqual([
+      { startMs: 0, endMs: 2000, text: 'First point.', speaker: null },
+      { startMs: 2000, endMs: 4800, text: 'Second point.', speaker: null },
+    ]);
+  });
+
+  it('exports SRT as a download', async () => {
+    const { id } = await seed();
+    const res = await request(server).get(`/api/transcriptions/${id}/export?format=srt`);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('application/x-subrip');
+    expect(res.headers['content-disposition']).toContain('filename="Standup.srt"');
+    expect(res.text).toContain('00:00:02,000 --> 00:00:04,800\nSecond point.');
+  });
+
+  it('exports every format, defaults to txt, rejects unknown formats and missing ids', async () => {
+    const { id } = await seed();
+    for (const format of ['txt', 'md', 'json', 'srt', 'vtt']) {
+      expect((await request(server).get(`/api/transcriptions/${id}/export?format=${format}`)).status, format).toBe(200);
+    }
+    expect((await request(server).get(`/api/transcriptions/${id}/export`)).headers['content-type']).toContain('text/plain');
+    expect((await request(server).get(`/api/transcriptions/${id}/export?format=docx`)).status).toBe(400);
+    expect((await request(server).get('/api/transcriptions/999/export?format=txt')).status).toBe(404);
+  });
+
+  it('drops segments when the text is edited, keeps them when only the title changes', async () => {
+    const { id } = await seed();
+    await request(server).patch(`/api/transcriptions/${id}`).send({ title: 'Renamed' });
+    expect((await request(server).get(`/api/transcriptions/${id}`)).body.segments).toHaveLength(2);
+    await request(server).patch(`/api/transcriptions/${id}`).send({ text: 'Rewritten by hand.' });
+    expect((await request(server).get(`/api/transcriptions/${id}`)).body.segments).toEqual([]);
+  });
+
+  it('deletes segments with their transcription', async () => {
+    const { id } = await seed();
+    await request(server).delete(`/api/transcriptions/${id}`);
+    expect((await pool.query('SELECT count(*)::int AS n FROM segments')).rows[0].n).toBe(0);
   });
 });
 

@@ -3,12 +3,15 @@ import { History, Mic } from 'lucide-react';
 import { api, type AppConfig } from './api';
 import { Dashboard } from './components/Dashboard';
 import { LiveTranscriber } from './components/LiveTranscriber';
+import { TranscriptionDetail } from './components/TranscriptionDetail';
 import { engineName, setLanguageNames } from './format';
 
-type Route = 'record' | 'history';
+type Route = { name: 'record' } | { name: 'history' } | { name: 'detail'; id: number };
 
 function readRoute(): Route {
-  return location.hash === '#/history' ? 'history' : 'record';
+  const detail = /^#\/t\/(\d+)$/.exec(location.hash);
+  if (detail) return { name: 'detail', id: Number(detail[1]) };
+  return location.hash === '#/history' ? { name: 'history' } : { name: 'record' };
 }
 
 /** Tiny hash router: keeps the page on refresh and works on any static host. */
@@ -22,9 +25,9 @@ function useRoute(): Route {
   return route;
 }
 
-const NAV: { route: Route; href: string; label: string; Icon: typeof Mic }[] = [
-  { route: 'record', href: '#/', label: 'Record', Icon: Mic },
-  { route: 'history', href: '#/history', label: 'History', Icon: History },
+const NAV: { section: 'record' | 'history'; href: string; label: string; Icon: typeof Mic }[] = [
+  { section: 'record', href: '#/', label: 'Record', Icon: Mic },
+  { section: 'history', href: '#/history', label: 'History', Icon: History },
 ];
 
 export function App() {
@@ -44,15 +47,18 @@ export function App() {
     );
   }, []);
 
+  // A transcription's page belongs to History in the navigation.
+  const section = route.name === 'record' ? 'record' : 'history';
+
   useEffect(() => {
-    document.title = route === 'history' ? 'History · Vaani' : 'Record · Vaani';
+    if (route.name !== 'detail') document.title = route.name === 'history' ? 'History · Vaani' : 'Record · Vaani';
   }, [route]);
 
   const nav = (
     <ul className="nav-list">
-      {NAV.map(({ route: r, href, label, Icon }) => (
-        <li key={r}>
-          <a href={href} className="nav-item" aria-current={route === r ? 'page' : undefined}>
+      {NAV.map(({ section: s, href, label, Icon }) => (
+        <li key={s}>
+          <a href={href} className="nav-item" aria-current={section === s ? 'page' : undefined}>
             <Icon size={18} strokeWidth={1.5} aria-hidden />
             <span>{label}</span>
           </a>
@@ -104,10 +110,11 @@ export function App() {
           </div>
         )}
         {/* Record stays mounted so a recording in progress survives switching pages. */}
-        <div hidden={route !== 'record'}>
+        <div hidden={route.name !== 'record'}>
           <LiveTranscriber config={config} onSaved={() => setSavedCount((n) => n + 1)} />
         </div>
-        {route === 'history' && <Dashboard key={savedCount} />}
+        {route.name === 'history' && <Dashboard key={savedCount} />}
+        {route.name === 'detail' && <TranscriptionDetail key={route.id} id={route.id} config={config} />}
       </main>
 
       <nav className="tabbar" aria-label="Main">
