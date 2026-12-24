@@ -5,4 +5,4 @@ av==18.1.1
 fastapi==0.165.2
 uvicorn[standard]==0.56.0
 numpy<3
-python-multipart==0.0.34
+python-multipart==0.0.37
